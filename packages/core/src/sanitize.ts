@@ -1,0 +1,103 @@
+import { LIMITS, NOTE_COLORS, type ItemData, type NoteColor } from './types.ts'
+
+export class InvalidChange extends Error {}
+
+/** Collapse whitespace and cut to a limit. Keeps line breaks when `lines` is set. */
+export function clean(value: unknown, limit: number, lines = false): string {
+  const text = String(value ?? '')
+  const tidy = lines
+    ? text.replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+    : text.replace(/\s+/g, ' ').trim()
+  return tidy.slice(0, limit)
+}
+
+const num = (value: unknown, fallback: number, min = -1e6, max = 1e6): number => {
+  const n = typeof value === 'number' && Number.isFinite(value) ? value : fallback
+  return Math.min(max, Math.max(min, Math.round(n)))
+}
+
+const color = (value: unknown): NoteColor => (NOTE_COLORS.includes(value as NoteColor) ? (value as NoteColor) : 'yellow')
+const optional = (value: unknown, limit: number): string | undefined => {
+  const text = clean(value, limit)
+  return text ? text : undefined
+}
+const groupRef = (value: unknown): string | undefined => (typeof value === 'string' && value ? value.slice(0, 64) : undefined)
+
+export const NOTE_SIZE = { w: 200, h: 120 }
+export const CARD_SIZE = { w: 320, h: 220 }
+
+/** Turn untrusted input into a well-formed item, or throw. Never trusts a client's shape. */
+export function sanitizeItem(raw: Record<string, unknown>): ItemData {
+  const box = (w: number, h: number) => ({
+    x: num(raw.x, 0),
+    y: num(raw.y, 0),
+    w: num(raw.w, w, 40, 4000),
+    h: num(raw.h, h, 30, 4000)
+  })
+  switch (raw.kind) {
+    case 'note':
+      return { kind: 'note', ...box(NOTE_SIZE.w, NOTE_SIZE.h), text: clean(raw.text, LIMITS.text), color: color(raw.color), group: groupRef(raw.group) }
+    case 'action':
+      return {
+        kind: 'action',
+        ...box(NOTE_SIZE.w, NOTE_SIZE.h),
+        text: clean(raw.text, LIMITS.text),
+        owner: optional(raw.owner, 40),
+        due: optional(raw.due, 40),
+        done: raw.done === true ? true : undefined,
+        group: groupRef(raw.group)
+      }
+    case 'text':
+      return {
+        kind: 'text',
+        x: num(raw.x, 0),
+        y: num(raw.y, 0),
+        text: clean(raw.text, LIMITS.text * 2, true),
+        size: raw.size === 'title' || raw.size === 'large' ? raw.size : 'body',
+        group: groupRef(raw.group)
+      }
+    case 'group':
+      return {
+        kind: 'group',
+        ...box(480, 320),
+        title: clean(raw.title, LIMITS.title),
+        color: raw.color === undefined ? undefined : color(raw.color),
+        step: typeof raw.step === 'number' ? num(raw.step, 0, 0, 999) : undefined
+      }
+    case 'arrow': {
+      const from = groupRef(raw.from)
+      const to = groupRef(raw.to)
+      if (!from || !to || from === to) throw new InvalidChange('an arrow needs two different ends')
+      return { kind: 'arrow', from, to, label: optional(raw.label, LIMITS.title) }
+    }
+    case 'card':
+      return {
+        kind: 'card',
+        ...box(CARD_SIZE.w, CARD_SIZE.h),
+        title: clean(raw.title, LIMITS.title),
+        body: clean(raw.body, LIMITS.cardBody, true),
+        for: groupRef(raw.for),
+        by: raw.by === 'agent' || raw.by === 'you' ? raw.by : 'claude',
+        group: groupRef(raw.group)
+      }
+    case 'stroke': {
+      const points = Array.isArray(raw.points) ? raw.points.slice(0, 4000).map(p => num(p, 0)) : []
+      if (points.length < 4 || points.length % 2 !== 0) throw new InvalidChange('a stroke needs at least two points')
+      return {
+        kind: 'stroke',
+        x: num(raw.x, 0),
+        y: num(raw.y, 0),
+        points,
+        color: typeof raw.color === 'string' && /^#[0-9a-f]{6}$|^[a-z]{3,12}$/i.test(raw.color) ? raw.color : 'ink',
+        width: num(raw.width, 3, 1, 24)
+      }
+    }
+    default:
+      throw new InvalidChange(`unknown item kind ${JSON.stringify(raw.kind)}`)
+  }
+}
+
+/** Drop undefined fields so stored JSON stays small and comparisons stay stable. */
+export function compact<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T
+}

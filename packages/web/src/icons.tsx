@@ -1,0 +1,25 @@
+const PATHS = {
+  pointer: 'M5 3l13 7-6 1.5L9 18z',
+  area: 'M4 4h4M12 4h4M20 4v4M20 12v4M20 20h-4M12 20H8M4 20v-4M4 12V8',
+  pen: 'M4 20l4-1 11-11-3-3L5 16zM14 6l3 3',
+  note: 'M5 4h14v11l-5 5H5zM14 20v-5h5',
+  text: 'M5 6V4h14v2M12 4v16M9 20h6',
+  copy: 'M8 8h11v11H8zM5 16V5h11',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+  undo: 'M9 7L5 11l4 4M5 11h10a5 5 0 0 1 0 10h-2',
+  redo: 'M15 7l4 4-4 4M19 11H9a5 5 0 0 0 0 10h2',
+  boards: 'M4 5h7v6H4zM13 5h7v14h-7zM4 13h7v6H4z',
+  sparkle: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z',
+  inbox: 'M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5',
+  chevron: 'M7 10l5 5 5-5'
+} as const
+
+export type IconName = keyof typeof PATHS
+
+export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={PATHS[name]} />
+    </svg>
+  )
+}

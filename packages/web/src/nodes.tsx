@@ -1,0 +1,201 @@
+import { Handle, NodeResizer, Position, type Node, type NodeProps } from '@xyflow/react'
+import { createContext, useContext, useEffect, useRef, type KeyboardEvent } from 'react'
+import type { Item } from '../../core/src/types.ts'
+
+/** What a node can ask the board to do. Provided once by the canvas. */
+export type NodeActions = {
+  editingId: string | null
+  startEditing: (id: string) => void
+  commit: (id: string, fields: Record<string, unknown>) => void
+  stopEditing: () => void
+  resize: (id: string, box: { x: number; y: number; w: number; h: number }) => void
+}
+export const NodeActionsContext = createContext<NodeActions | null>(null)
+const useActions = () => {
+  const actions = useContext(NodeActionsContext)
+  if (!actions) throw new Error('node outside the canvas')
+  return actions
+}
+
+export type ItemNode = Node<{ item: Item }, string>
+
+/** Four connection points. With loose connections any of them can start or end an arrow. */
+function Handles() {
+  return (
+    <>
+      <Handle type="source" position={Position.Top} id="t" />
+      <Handle type="source" position={Position.Right} id="r" />
+      <Handle type="source" position={Position.Bottom} id="b" />
+      <Handle type="source" position={Position.Left} id="l" />
+    </>
+  )
+}
+
+const DEFAULT_TITLES = new Set(['Group', 'Untitled board'])
+
+/** A textarea that commits on blur, Escape or Cmd/Ctrl+Enter, and keeps canvas shortcuts out. */
+function InlineEdit({ value, onDone, multiline = true, className = 'inline-edit' }: { value: string; onDone: (text: string) => void; multiline?: boolean; className?: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  const done = useRef(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.focus()
+    // A placeholder title is selected so typing replaces it; real text gets the caret at its end.
+    if (DEFAULT_TITLES.has(el.value)) el.select()
+    else el.setSelectionRange(el.value.length, el.value.length)
+  }, [])
+  const finish = () => {
+    if (done.current) return
+    done.current = true
+    onDone(ref.current?.value ?? value)
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    event.stopPropagation()
+    if (event.key === 'Escape' || (event.key === 'Enter' && (event.metaKey || event.ctrlKey || !multiline))) {
+      event.preventDefault()
+      finish()
+    }
+  }
+  return <textarea ref={ref} className={`${className} nodrag nowheel nopan`} defaultValue={value} onBlur={finish} onKeyDown={onKeyDown} rows={multiline ? 3 : 1} aria-label="Edit text" />
+}
+
+function Resizer({ id, selected, item, min = { w: 120, h: 80 } }: { id: string; selected: boolean; item: Item; min?: { w: number; h: number } }) {
+  const { resize } = useActions()
+  if (!('w' in item)) return null
+  return (
+    <NodeResizer
+      isVisible={selected}
+      minWidth={min.w}
+      minHeight={min.h}
+      onResizeEnd={(_, p) => resize(id, { x: Math.round(p.x), y: Math.round(p.y), w: Math.round(p.width), h: Math.round(p.height) })}
+    />
+  )
+}
+
+export function NoteNode({ id, data, selected }: NodeProps<ItemNode>) {
+  const { editingId, commit, stopEditing } = useActions()
+  const item = data.item
+  if (item.kind !== 'note' && item.kind !== 'action') return null
+  const editing = editingId === id
+  const isAction = item.kind === 'action'
+  return (
+    <>
+      <Resizer id={id} selected={selected} item={item} />
+      <div className="note" data-kind={item.kind} data-color={item.kind === 'note' ? item.color : undefined} data-done={isAction && item.done ? '' : undefined}>
+        {isAction && (
+          <div className="note-head">
+            <input
+              type="checkbox"
+              className="nodrag"
+              checked={Boolean(item.done)}
+              onChange={event => commit(id, { done: event.target.checked })}
+              aria-label="Done"
+            />
+            Action item
+          </div>
+        )}
+        {editing ? (
+          <InlineEdit value={item.text} onDone={text => (text !== item.text ? commit(id, { text }) : stopEditing())} />
+        ) : (
+          <div className="note-text">{item.text || <span style={{ opacity: 0.5 }}>Empty note</span>}</div>
+        )}
+        {isAction && (item.owner || item.due) && (
+          <div className="note-meta">
+            {item.owner && <span className="chip">@{item.owner}</span>}
+            {item.due && <span className="chip">due {item.due}</span>}
+          </div>
+        )}
+      </div>
+      <Handles />
+    </>
+  )
+}
+
+export function TextNode({ id, data, selected }: NodeProps<ItemNode>) {
+  const { editingId, commit, stopEditing } = useActions()
+  const item = data.item
+  if (item.kind !== 'text') return null
+  return (
+    <div className="board-text" data-size={item.size} data-selected={selected || undefined}>
+      {editingId === id ? (
+        <InlineEdit value={item.text} onDone={text => (text !== item.text ? commit(id, { text }) : stopEditing())} />
+      ) : (
+        item.text || <span style={{ opacity: 0.5 }}>Text</span>
+      )}
+      <Handles />
+    </div>
+  )
+}
+
+export function FrameNode({ id, data, selected }: NodeProps<ItemNode>) {
+  const { editingId, commit, stopEditing } = useActions()
+  const item = data.item
+  if (item.kind !== 'group') return null
+  return (
+    <>
+      <Resizer id={id} selected={selected} item={item} min={{ w: 200, h: 120 }} />
+      <div className="frame" data-color={item.color}>
+        <div className="frame-title">
+          {item.step ? <span className="frame-step">{item.step}</span> : null}
+          {editingId === id ? (
+            <InlineEdit value={item.title} multiline={false} onDone={title => (title !== item.title ? commit(id, { title }) : stopEditing())} />
+          ) : (
+            <span className="frame-title-text" title={item.title}>
+              {item.title || <span style={{ opacity: 0.5 }}>Group</span>}
+            </span>
+          )}
+        </div>
+      </div>
+      <Handles />
+    </>
+  )
+}
+
+export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
+  const { editingId, commit, stopEditing } = useActions()
+  const item = data.item
+  if (item.kind !== 'card') return null
+  return (
+    <>
+      <Resizer id={id} selected={selected} item={item} min={{ w: 200, h: 120 }} />
+      <div className="card">
+        <div className="card-head">
+          <span className="card-title">{item.title}</span>
+          <span className="chip" data-tone="accent">{item.by === 'you' ? 'You' : item.by === 'agent' ? 'Agent' : 'Claude'}</span>
+        </div>
+        {editingId === id ? (
+          <div className="card-body">
+            <InlineEdit value={item.body} onDone={body => (body !== item.body ? commit(id, { body }) : stopEditing())} />
+          </div>
+        ) : (
+          <div className="card-body nowheel">{item.body}</div>
+        )}
+      </div>
+      <Handles />
+    </>
+  )
+}
+
+export function StrokeNode({ data }: NodeProps<ItemNode>) {
+  const item = data.item
+  if (item.kind !== 'stroke') return null
+  const xs = item.points.filter((_, i) => i % 2 === 0)
+  const ys = item.points.filter((_, i) => i % 2 === 1)
+  const minX = Math.min(...xs)
+  const minY = Math.min(...ys)
+  const w = Math.max(...xs) - minX + item.width * 2
+  const h = Math.max(...ys) - minY + item.width * 2
+  let d = ''
+  for (let i = 0; i < item.points.length; i += 2) {
+    d += `${i === 0 ? 'M' : 'L'}${item.points[i]! - minX + item.width} ${item.points[i + 1]! - minY + item.width} `
+  }
+  const stroke = item.color === 'ink' ? 'var(--ink)' : item.color
+  return (
+    <svg width={w} height={h} style={{ display: 'block', overflow: 'visible' }}>
+      <path d={d} fill="none" stroke={stroke} strokeWidth={item.width} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export const nodeTypes = { note: NoteNode, action: NoteNode, text: TextNode, group: FrameNode, card: CardNode, stroke: StrokeNode }

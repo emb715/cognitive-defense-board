@@ -1,0 +1,533 @@
+import {
+  Background,
+  ConnectionMode,
+  Controls,
+  MiniMap,
+  ReactFlow,
+  SelectionMode,
+  useReactFlow,
+  type Connection,
+  type EdgeChangeset,
+  type NodeChange,
+  type NodeChangeset
+} from '@xyflow/react'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import type { Change, Item, NoteColor } from '../../core/src/types.ts'
+import { NOTE_COLORS } from '../../core/src/types.ts'
+import type { BoardView } from './api.ts'
+import { Icon } from './icons.tsx'
+import { bounds, boxOfNode, CLIP_PREFIX, copySelection, groupAt, itemPosition, pasteChanges, shortId, toEdges, toNodes } from './model.ts'
+import { NodeActionsContext, nodeTypes, type ItemNode, type NodeActions } from './nodes.tsx'
+
+export type Tool = 'select' | 'area' | 'pen'
+type Apply = (changes: Change[], options?: { undoable?: boolean; label?: string }) => Promise<{ ids: string[] } | null>
+
+type Props = {
+  view: BoardView
+  apply: Apply
+  onUndo: () => void
+  onRedo: () => void
+  toast: (text: string, kind?: 'info' | 'error') => void
+}
+
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || Boolean(target.closest('dialog[open]')))
+
+const SWATCH: Record<NoteColor, string> = {
+  yellow: 'var(--note-yellow)',
+  peach: 'var(--note-peach)',
+  pink: 'var(--note-pink)',
+  green: 'var(--note-green)',
+  blue: 'var(--note-blue)',
+  purple: 'var(--note-purple)'
+}
+
+export function Canvas({ view, apply, onUndo, onRedo, toast }: Props) {
+  const flow = useReactFlow()
+  const items = view.board.items
+  const itemMap = useMemo(() => new Map(items.map(item => [item.id, item])), [items])
+  const [nodes, setNodes] = useState<ItemNode[]>([])
+  const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set())
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [tool, setTool] = useState<Tool>('select')
+  const [color, setColor] = useState<NoteColor>('yellow')
+  const nodesRef = useRef(nodes)
+  nodesRef.current = nodes
+  const clipboard = useRef<Item[]>([])
+  const wrapper = useRef<HTMLDivElement>(null)
+
+  /** A selection asked for before the board came back with the items in it (new, pasted). */
+  const wantSelected = useRef<Set<string> | null>(null)
+
+  // Rebuild nodes from the board, keeping what the canvas knows (selection, measured size).
+  useEffect(() => {
+    setNodes(previous => {
+      const before = new Map(previous.map(n => [n.id, n]))
+      const selected = wantSelected.current ?? new Set(previous.filter(n => n.selected).map(n => n.id))
+      return toNodes(items, selected).map(node => ({ ...node, measured: before.get(node.id)?.measured }))
+    })
+    wantSelected.current = null
+  }, [items])
+
+  useEffect(() => {
+    setEditingId(null)
+    const timer = window.setTimeout(() => void flow.fitView({ padding: 0.15, maxZoom: 1, duration: 0 }), 60)
+    return () => window.clearTimeout(timer)
+  }, [view.board.id, flow])
+
+  const edges = useMemo(() => toEdges(items, nodes, selectedEdges), [items, nodes, selectedEdges])
+  const selectedIds = useMemo(() => nodes.filter(n => n.selected).map(n => n.id), [nodes])
+  const selectedItems = selectedIds.map(id => itemMap.get(id)).filter((i): i is Item => Boolean(i))
+
+  /** Select these; `afterWrite` when they arrive with the next board update (just created or pasted). */
+  const select = useCallback((ids: string[], afterWrite = false) => {
+    const wanted = new Set(ids)
+    if (afterWrite) wantSelected.current = wanted
+    setNodes(previous => previous.map(n => ({ ...n, selected: wanted.has(n.id) })))
+    setSelectedEdges(new Set())
+  }, [])
+
+  // --- changes --------------------------------------------------------------------------------
+
+  const onNodesChange = useCallback(
+    (changeset: NodeChangeset<ItemNode>) => {
+      const changes = [...changeset]
+      setNodes(previous => {
+        const byId = new Map(previous.map(n => [n.id, n]))
+        const moving = new Set(changes.filter(c => c.type === 'position').map(c => c.id))
+        const extra: NodeChange<ItemNode>[] = []
+        for (const change of changes) {
+          if (change.type !== 'position' || !change.position || !change.dragging) continue
+          const node = byId.get(change.id)
+          if (node?.type !== 'group') continue
+          // A group carries its members with it.
+          const dx = change.position.x - node.position.x
+          const dy = change.position.y - node.position.y
+          for (const item of items) {
+            if (!('group' in item) || item.group !== change.id || moving.has(item.id)) continue
+            const member = byId.get(item.id)
+            if (member) extra.push({ type: 'position', id: item.id, position: { x: member.position.x + dx, y: member.position.y + dy }, dragging: true })
+          }
+        }
+        // The changeset may be applied more than once in StrictMode; adding the same extras is idempotent.
+        if (extra.length) changeset.add(extra)
+        return changeset.applyTo(previous)
+      })
+    },
+    [items]
+  )
+
+  const onEdgesChange = useCallback((changeset: EdgeChangeset) => {
+    const changes = [...changeset]
+    setSelectedEdges(previous => {
+      const next = new Set(previous)
+      for (const change of changes) {
+        if (change.type === 'select') change.selected ? next.add(change.id) : next.delete(change.id)
+      }
+      return next
+    })
+  }, [])
+
+  /** After a drag, write every position that changed, and who now belongs to which group. */
+  const commitPositions = useCallback(() => {
+    const groups = nodesRef.current.filter(n => n.type === 'group')
+    const changes: Change[] = []
+    for (const node of nodesRef.current) {
+      const item = itemMap.get(node.id)
+      if (!item || item.kind === 'arrow') continue
+      const at = itemPosition(item, node.position)
+      const fields: Record<string, unknown> = {}
+      if (at.x !== item.x || at.y !== item.y) Object.assign(fields, at)
+      if (Object.keys(fields).length > 0 && ['note', 'action', 'text', 'card'].includes(item.kind)) {
+        const into = groupAt(boxOfNode(node)!, groups)
+        const current = 'group' in item ? item.group : undefined
+        if (into !== current) fields.group = into ?? ''
+      }
+      if (Object.keys(fields).length > 0) changes.push({ op: 'patch', id: node.id, fields })
+    }
+    if (changes.length > 0) void apply(changes, { label: 'Moved' })
+  }, [apply, itemMap])
+
+  /** The item just created, until its first edit ends. Left empty, its creation is undone. */
+  const fresh = useRef<string | null>(null)
+
+  const actions: NodeActions = useMemo(
+    () => ({
+      editingId,
+      startEditing: setEditingId,
+      stopEditing: () => {
+        const abandoned = fresh.current !== null && fresh.current === editingId
+        fresh.current = null
+        setEditingId(null)
+        if (abandoned) onUndo()
+      },
+      commit: (id, fields) => {
+        const abandoned = fresh.current === id && 'text' in fields && !String(fields.text).trim()
+        fresh.current = null
+        setEditingId(null)
+        if (abandoned) onUndo()
+        else void apply([{ op: 'patch', id, fields }], { label: 'Edited' })
+      },
+      resize: (id, box) => void apply([{ op: 'patch', id, fields: box }], { label: 'Resized' })
+    }),
+    [apply, editingId, onUndo]
+  )
+
+  // --- creating -------------------------------------------------------------------------------
+
+  const centreOfView = () => {
+    const rect = wrapper.current?.getBoundingClientRect()
+    return flow.screenToFlowPosition({ x: (rect?.left ?? 0) + (rect?.width ?? 800) / 2, y: (rect?.top ?? 0) + (rect?.height ?? 600) / 2 })
+  }
+
+  const create = useCallback(
+    async (kind: 'note' | 'text', at?: { x: number; y: number }) => {
+      const point = { ...(at ?? centreOfView()) }
+      const id = shortId()
+      const size = kind === 'note' ? { w: 200, h: 120 } : { w: 160, h: 36 }
+      if (!at) {
+        // From the keyboard or toolbar: step down until the spot is clear of other items.
+        const others = nodesRef.current.filter(n => n.type !== 'group').map(n => boxOfNode(n)!)
+        const clashes = () => others.some(b => point.x - size.w / 2 < b.x + b.w + 12 && b.x - 12 < point.x + size.w / 2 && point.y - size.h / 2 < b.y + b.h + 12 && b.y - 12 < point.y + size.h / 2)
+        for (let tries = 0; tries < 12 && clashes(); tries += 1) point.y += size.h + 24
+      }
+      const item =
+        kind === 'note'
+          ? { id, kind: 'note' as const, text: '', color, x: Math.round(point.x - 100), y: Math.round(point.y - 60), ...size }
+          : { id, kind: 'text' as const, text: '', size: 'large' as const, x: Math.round(point.x - 80), y: Math.round(point.y - 18) }
+      const groups = nodesRef.current.filter(n => n.type === 'group')
+      const group = groupAt({ x: item.x, y: item.y, ...size }, groups)
+      const done = await apply([{ op: 'put', item: group ? { ...item, group } : item }], { label: kind === 'note' ? 'New note' : 'New text' })
+      if (done) {
+        select([id], true)
+        fresh.current = id
+        setEditingId(id)
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [apply, color, select]
+  )
+
+  const onDoubleClick = (event: React.MouseEvent) => {
+    if (tool !== 'select' && tool !== 'area') return
+    if (!(event.target instanceof Element) || !event.target.closest('.react-flow__pane')) return
+    void create('note', flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }))
+  }
+
+  const onConnect = useCallback(
+    (connection: Connection) => {
+      if (!connection.source || !connection.target || connection.source === connection.target) return
+      void apply([{ op: 'put', item: { kind: 'arrow', from: connection.source, to: connection.target } }], { label: 'New arrow' })
+    },
+    [apply]
+  )
+
+  // --- selection actions ----------------------------------------------------------------------
+
+  const removeSelection = useCallback(() => {
+    const ids = [...nodesRef.current.filter(n => n.selected).map(n => n.id), ...selectedEdges]
+    if (ids.length === 0) return
+    void apply(ids.map(id => ({ op: 'del' as const, id })), { label: 'Deleted' })
+    setSelectedEdges(new Set())
+  }, [apply, selectedEdges])
+
+  const groupSelection = async () => {
+    const members = nodesRef.current.filter(n => n.selected && ['note', 'action', 'text', 'card'].includes(n.type ?? ''))
+    const box = bounds(members.map(n => boxOfNode(n)!))
+    if (!box || members.length === 0) return toast('Select notes to group first.')
+    const id = shortId()
+    const done = await apply(
+      [
+        { op: 'put', item: { id, kind: 'group', title: 'Group', x: box.x - 24, y: box.y - 64, w: box.w + 48, h: box.h + 88 } },
+        ...members.map(m => ({ op: 'patch' as const, id: m.id, fields: { group: id } }))
+      ],
+      { label: 'Grouped' }
+    )
+    if (done) {
+      select([id], true)
+      setEditingId(id)
+    }
+  }
+
+  const recolor = (next: NoteColor) => {
+    setColor(next)
+    const changes: Change[] = selectedItems
+      .filter(i => i.kind === 'note' || i.kind === 'group')
+      .map(i => ({ op: 'patch', id: i.id, fields: { color: next } }))
+    if (changes.length) void apply(changes, { label: 'Colour' })
+  }
+
+  /** Turn notes into action items and back. Same id, so arrows and results stay attached. */
+  const toggleAction = () => {
+    const targets = selectedItems.filter(i => i.kind === 'note' || i.kind === 'action')
+    if (targets.length === 0) return
+    const makeAction = targets.some(i => i.kind === 'note')
+    const changes: Change[] = targets.map(item => {
+      const { z: _z, rev: _r, ...data } = item as Item & { kind: 'note' | 'action' }
+      const base = { id: item.id, text: data.text, x: data.x, y: data.y, w: data.w, h: data.h, group: data.group }
+      return { op: 'put', item: makeAction ? { ...base, kind: 'action' } : { ...base, kind: 'note', color } }
+    })
+    void apply(changes, { label: makeAction ? 'Made action items' : 'Made notes' })
+  }
+
+  const copy = () => {
+    const ids = new Set(nodesRef.current.filter(n => n.selected).map(n => n.id))
+    clipboard.current = copySelection(items, ids)
+    return clipboard.current
+  }
+
+  const paste = useCallback(
+    async (clip: Item[], offset = { x: 40, y: 40 }) => {
+      if (clip.length === 0) return
+      const { changes, ids } = pasteChanges(clip, offset, shortId)
+      const done = await apply(changes, { label: 'Pasted' })
+      if (done) select(ids, true)
+    },
+    [apply, select]
+  )
+
+  // System clipboard: copy and paste events need no permission prompt.
+  useEffect(() => {
+    const onCopy = (event: ClipboardEvent) => {
+      if (isTyping(event.target) || nodesRef.current.every(n => !n.selected)) return
+      const clip = copy()
+      event.clipboardData?.setData('text/plain', CLIP_PREFIX + JSON.stringify(clip))
+      event.preventDefault()
+    }
+    const onPaste = (event: ClipboardEvent) => {
+      if (isTyping(event.target)) return
+      const text = event.clipboardData?.getData('text/plain') ?? ''
+      event.preventDefault()
+      if (text.startsWith(CLIP_PREFIX)) {
+        try {
+          void paste(JSON.parse(text.slice(CLIP_PREFIX.length)) as Item[])
+        } catch {
+          toast('That clipboard content could not be read.', 'error')
+        }
+      } else if (text.trim()) {
+        // Plain text becomes a note per line, up to 20.
+        const at = centreOfView()
+        const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(0, 20)
+        const changes: Change[] = lines.map((line, i) => ({
+          op: 'put',
+          item: { kind: 'note', text: line, color, x: Math.round(at.x - 100 + (i % 4) * 224), y: Math.round(at.y - 60 + Math.floor(i / 4) * 144), w: 200, h: 120 }
+        }))
+        void apply(changes, { label: 'Pasted text' })
+      }
+    }
+    document.addEventListener('copy', onCopy)
+    document.addEventListener('paste', onPaste)
+    return () => {
+      document.removeEventListener('copy', onCopy)
+      document.removeEventListener('paste', onPaste)
+    }
+  })
+
+  // --- keys -----------------------------------------------------------------------------------
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (isTyping(event.target) || editingId) return
+      const mod = event.metaKey || event.ctrlKey
+      const key = event.key.toLowerCase()
+      if (mod && key === 'z') {
+        event.preventDefault()
+        event.shiftKey ? onRedo() : onUndo()
+      } else if (mod && key === 'y') {
+        event.preventDefault()
+        onRedo()
+      } else if (mod && key === 'd') {
+        event.preventDefault()
+        void paste(copy())
+      } else if (mod && key === 'a') {
+        event.preventDefault()
+        select(nodesRef.current.map(n => n.id))
+      } else if (mod && key === 'g') {
+        event.preventDefault()
+        void groupSelection()
+      } else if (mod) {
+        return
+      } else if (key === 'backspace' || key === 'delete') {
+        event.preventDefault()
+        removeSelection()
+      } else if (key === 'enter') {
+        const last = nodesRef.current.filter(n => n.selected && n.type !== 'stroke').at(-1)
+        if (last) {
+          event.preventDefault()
+          setEditingId(last.id)
+        }
+      } else if (key === 'n') {
+        event.preventDefault()
+        void create('note')
+      } else if (key === 't') {
+        event.preventDefault()
+        void create('text')
+      } else if (key === 'p') {
+        setTool(t => (t === 'pen' ? 'select' : 'pen'))
+      } else if (key === 'l') {
+        setTool(t => (t === 'area' ? 'select' : 'area'))
+      } else if (key === 'escape' || key === 'v') {
+        setTool('select')
+        if (key === 'escape') select([])
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  // --- pen --------------------------------------------------------------------------------------
+
+  // Points live in a ref so fast moves between renders are never lost; state only draws the line.
+  const [ink, setInk] = useState<Array<{ x: number; y: number }>>([])
+  const inkPoints = useRef<Array<{ x: number; y: number }> | null>(null)
+  const penOrigin = useRef<DOMRect | null>(null)
+  const onPenDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+    event.currentTarget.setPointerCapture(event.pointerId)
+    penOrigin.current = event.currentTarget.getBoundingClientRect()
+    inkPoints.current = [{ x: event.clientX, y: event.clientY }]
+    setInk(inkPoints.current)
+  }
+  const onPenMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const points = inkPoints.current
+    if (!points) return
+    const last = points.at(-1)!
+    if (Math.hypot(event.clientX - last.x, event.clientY - last.y) < 3) return
+    inkPoints.current = [...points, { x: event.clientX, y: event.clientY }]
+    setInk(inkPoints.current)
+  }
+  const onPenUp = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const raw = inkPoints.current ?? []
+    inkPoints.current = null
+    const last = raw.at(-1)
+    if (last && (last.x !== event.clientX || last.y !== event.clientY)) raw.push({ x: event.clientX, y: event.clientY })
+    const points = raw.map(p => flow.screenToFlowPosition(p))
+    setInk([])
+    if (points.length < 2) return
+    const origin = points[0]!
+    const flat = points.flatMap(p => [Math.round(p.x - origin.x), Math.round(p.y - origin.y)])
+    if (flat.length < 4) return
+    void apply([{ op: 'put', item: { kind: 'stroke', x: Math.round(origin.x), y: Math.round(origin.y), points: flat, color: 'ink', width: 3 } }], { label: 'Drew' })
+  }
+  const inkPath = (() => {
+    const o = penOrigin.current
+    if (!o || ink.length === 0) return ''
+    return ink.map((p, i) => `${i ? 'L' : 'M'}${p.x - o.left} ${p.y - o.top}`).join(' ')
+  })()
+
+  // --- render ---------------------------------------------------------------------------------
+
+  const hasNotes = selectedItems.some(i => i.kind === 'note' || i.kind === 'action')
+  return (
+    <NodeActionsContext.Provider value={actions}>
+      <div className="canvas" data-tool={tool} ref={wrapper} onDoubleClick={onDoubleClick}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onNodeDragStop={commitPositions}
+          onSelectionDragStop={commitPositions}
+          onConnect={onConnect}
+          onNodeDoubleClick={(_, node) => node.type !== 'stroke' && setEditingId(node.id)}
+          onEdgeDoubleClick={(_, edge) => {
+            const arrow = itemMap.get(edge.id)
+            if (arrow?.kind !== 'arrow') return
+            const label = window.prompt('Arrow label', arrow.label ?? '')
+            if (label !== null) void apply([{ op: 'patch', id: edge.id, fields: { label } }], { label: 'Arrow label' })
+          }}
+          connectionMode={ConnectionMode.Loose}
+          deleteKeyCode={null}
+          selectionKeyCode="Shift"
+          multiSelectionKeyCode={['Meta', 'Control']}
+          selectionOnDrag={tool === 'area'}
+          panOnDrag={tool === 'select'}
+          selectionMode={SelectionMode.Partial}
+          zoomOnDoubleClick={false}
+          panOnScroll
+          zoomOnPinch
+          minZoom={0.05}
+          maxZoom={3}
+          elevateNodesOnSelect={false}
+          proOptions={{ hideAttribution: true }}
+        >
+          <Background gap={24} size={1.5} />
+          <Controls showInteractive={false} position="bottom-left" />
+          <MiniMap pannable zoomable position="bottom-right" />
+        </ReactFlow>
+
+        {tool === 'pen' && (
+          <svg className="pen-layer" onPointerDown={onPenDown} onPointerMove={onPenMove} onPointerUp={onPenUp} onPointerCancel={() => { inkPoints.current = null; setInk([]) }}>
+            <path d={inkPath} strokeWidth={3} />
+          </svg>
+        )}
+
+        {items.length === 0 && (
+          <div className="empty">
+            <h1>An empty board</h1>
+            <p>Double-click anywhere or press <span className="kbd">N</span> for a note.</p>
+          </div>
+        )}
+
+        <div className="bar" data-floating role="toolbar" aria-label="Board tools">
+          <div className="bar-group">
+            <button className="icon-btn" aria-pressed={tool === 'select'} title="Select and pan (V)" onClick={() => setTool('select')}>
+              <Icon name="pointer" />
+            </button>
+            <button className="icon-btn" aria-pressed={tool === 'area'} title="Select an area (L, or Shift-drag)" onClick={() => setTool(t => (t === 'area' ? 'select' : 'area'))}>
+              <Icon name="area" />
+            </button>
+            <button className="icon-btn" aria-pressed={tool === 'pen'} title="Pen (P)" onClick={() => setTool(t => (t === 'pen' ? 'select' : 'pen'))}>
+              <Icon name="pen" />
+            </button>
+          </div>
+          <div className="bar-divider" />
+          <div className="bar-group">
+            <button className="icon-btn" title="New note (N, or double-click)" onClick={() => void create('note')}>
+              <Icon name="note" />
+            </button>
+            <button className="icon-btn" title="Text (T)" onClick={() => void create('text')}>
+              <Icon name="text" />
+            </button>
+          </div>
+          <div className="bar-divider" />
+          <div className="swatch-set" role="radiogroup" aria-label="Note colour">
+            {NOTE_COLORS.map(c => (
+              <button
+                key={c}
+                className="swatch"
+                role="radio"
+                aria-checked={color === c}
+                aria-label={c}
+                title={c}
+                style={{ background: SWATCH[c], outline: color === c ? '2px solid var(--ink)' : undefined, outlineOffset: 1 }}
+                onClick={() => recolor(c)}
+              />
+            ))}
+          </div>
+          {selectedIds.length > 0 && (
+            <>
+              <div className="bar-divider" />
+              <div className="bar-group">
+                {hasNotes && (
+                  <button className="btn" data-size="sm" onClick={toggleAction} title="Turn notes into action items and back">
+                    {selectedItems.some(i => i.kind === 'note') ? 'Make action item' : 'Make note'}
+                  </button>
+                )}
+                <button className="btn" data-size="sm" onClick={() => void groupSelection()} title="Group (Cmd G)">
+                  Group
+                </button>
+                <button className="icon-btn" title="Duplicate (Cmd D)" onClick={() => void paste(copy())}>
+                  <Icon name="copy" />
+                </button>
+                <button className="icon-btn" title="Delete (Backspace)" onClick={removeSelection}>
+                  <Icon name="trash" />
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </NodeActionsContext.Provider>
+  )
+}
