@@ -23,10 +23,13 @@ async function connect() {
 }
 
 describe('MCP tools', () => {
-  test('lists the four board tools', async () => {
+  test('lists every tool', async () => {
     const { client } = await connect()
     const { tools } = await client.listTools()
-    assert.deepEqual(tools.map(t => t.name).sort(), ['board_create', 'board_list', 'board_propose', 'board_read'])
+    assert.deepEqual(tools.map(t => t.name).sort(), [
+      'board_create', 'board_export', 'board_list', 'board_propose', 'board_read', 'change_collect', 'change_create', 'change_list',
+      'change_timeline', 'defense_status', 'sessions_list', 'transcript_add', 'whathappened_evidence', 'whathappened_write'
+    ])
   })
 
   test('create, list and read a board from a chat', async () => {

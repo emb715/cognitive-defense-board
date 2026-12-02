@@ -1,58 +1,106 @@
 import { ReactFlowProvider } from '@xyflow/react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Change, Layout, Proposal } from '../../core/src/types.ts'
-import { api, watchChanges, type BoardSummary, type BoardView } from './api.ts'
+import { api, watchChanges, type BoardSummary, type BoardView, type ChangeSummary, type CitationInfo, type Job, type Work } from './api.ts'
 import { Canvas } from './Canvas.tsx'
+import { ChangePage, ChangesList, NewChangeDialog } from './changes.tsx'
+import { DefensePanel } from './defense.tsx'
 import { Icon } from './icons.tsx'
-import { BoardMenu, PlanDialog, ProposalsPanel } from './Panels.tsx'
+import { JobStrip } from './jobs.tsx'
+import { AskDialog, BoardMenu, PlanDialog, ProposalsPanel } from './Panels.tsx'
 
-const boardFromHash = () => /^#\/board\/([A-Za-z0-9_-]+)/.exec(location.hash)?.[1] ?? null
+type Route = { kind: 'board'; id: string } | { kind: 'change'; id: string } | { kind: 'changes' } | { kind: 'home' }
+
+function parseRoute(): Route {
+  const m = /^#\/(board|change)\/([A-Za-z0-9_-]+)/.exec(location.hash)
+  if (m) return { kind: m[1] as 'board' | 'change', id: m[2]! }
+  if (location.hash.startsWith('#/changes')) return { kind: 'changes' }
+  return { kind: 'home' }
+}
+
+const hashOf = (route: Route) => (route.kind === 'board' || route.kind === 'change' ? `#/${route.kind}/${route.id}` : route.kind === 'changes' ? '#/changes' : '')
 
 export function App() {
-  const [boardId, setBoardId] = useState<string | null>(boardFromHash)
+  const [route, setRoute] = useState<Route>(parseRoute)
   const [boards, setBoards] = useState<BoardSummary[]>([])
+  const [changes, setChanges] = useState<ChangeSummary[]>([])
   const [view, setView] = useState<BoardView | null>(null)
+  const [citations, setCitations] = useState<Record<string, CitationInfo>>({})
+  const [linked, setLinked] = useState<Work | null>(null)
+  const [jobs, setJobs] = useState<Job[]>([])
   const [menu, setMenu] = useState(false)
+  const [exportMenu, setExportMenu] = useState(false)
   const [planOpen, setPlanOpen] = useState(false)
-  const [panelOpen, setPanelOpen] = useState(true)
+  const [changeOpen, setChangeOpen] = useState(false)
+  const [ask, setAsk] = useState<string[] | null>(null)
+  const [panel, setPanel] = useState<'suggestions' | 'defense' | null>('suggestions')
+  const [closedBook, setClosedBook] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
   const [toast, setToast] = useState<{ text: string; kind: 'info' | 'error' } | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
   const busy = useRef(0)
+  const boardId = route.kind === 'board' ? route.id : null
 
   const say = useCallback((text: string, kind: 'info' | 'error' = 'info') => {
     setToast({ text, kind })
     window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(null), kind === 'error' ? 6000 : 3000)
   }, [])
+  const fail = useCallback((text: string) => say(text, 'error'), [say])
 
-  const open = useCallback((id: string | null) => {
-    location.hash = id ? `#/board/${id}` : ''
-    setBoardId(id)
+  const go = useCallback((next: Route) => {
+    location.hash = hashOf(next)
+    setRoute(next)
     setMenu(false)
   }, [])
 
   useEffect(() => {
-    const onHash = () => setBoardId(boardFromHash())
+    const onHash = () => setRoute(parseRoute())
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
   const refresh = useCallback(async () => {
     try {
-      const list = await api.boards()
+      const [list, changeList] = await Promise.all([api.boards(), api.changes()])
       setBoards(list)
-      if (boardId) setView(await api.board(boardId))
-      else if (list[0]) open(list[0].id)
-      else setView(null)
+      setChanges(changeList)
+      if (boardId) {
+        const [v, c, j] = await Promise.all([api.board(boardId), api.citations(boardId), api.jobs({ board: boardId })])
+        setView(v)
+        setCitations(c.citations)
+        setLinked(c.change)
+        setJobs(j)
+      } else {
+        setView(null)
+        if (route.kind === 'home') {
+          if (list[0]) go({ kind: 'board', id: list[0].id })
+          else if (changeList[0]) go({ kind: 'changes' })
+        }
+      }
+      setRefreshKey(k => k + 1)
     } catch (error) {
       say(error instanceof Error ? error.message : String(error), 'error')
-      if (boardId) open(null)
+      if (boardId) go({ kind: 'home' })
     }
-  }, [boardId, open, say])
+  }, [boardId, route.kind, go, say])
 
   useEffect(() => void refresh(), [refresh])
-  // A chat's MCP server writes to the same database: follow its changes, unless a write of ours is in flight.
+  // A chat's MCP server and background jobs write to the same database: follow them live.
   useEffect(() => watchChanges(() => busy.current === 0 && void refresh()), [refresh])
+  useEffect(() => {
+    setClosedBook(false)
+    setPanel(p => (p === 'defense' ? 'suggestions' : p))
+  }, [boardId])
+  // A board that explains a change opens on Defense (where an unfinished drill picks up again),
+  // unless suggestions are waiting.
+  const openedOn = useRef<string | null>(null)
+  useEffect(() => {
+    if (!boardId || !view || view.board.id !== boardId || openedOn.current === boardId) return
+    openedOn.current = boardId
+    const waiting = view.proposals.some(p => p.items.some(i => i.state === 'pending'))
+    if (linked && !waiting) setPanel(p => (p === null ? p : 'defense'))
+  }, [boardId, view, linked])
 
   /** Run one API call that returns the board, and show what came back. */
   const run = useCallback(
@@ -86,21 +134,45 @@ export function App() {
     if (boardId) await run(() => api.redo(boardId))
   }, [boardId, run])
 
+  /** Start background work and show it at once; the event stream keeps it current. */
+  const startJob = useCallback(
+    async (work: () => Promise<Job>) => {
+      try {
+        const job = await work()
+        setJobs(j => [job, ...j.filter(x => x.id !== job.id)])
+      } catch (error) {
+        fail(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [fail]
+  )
+
+  const openCitation = useCallback(
+    (c: CitationInfo) => {
+      if (c.href?.startsWith('https://')) window.open(c.href, '_blank', 'noopener,noreferrer')
+      else if (c.href?.startsWith('#/')) location.hash = c.href
+      else if (c.open) void navigator.clipboard.writeText(c.open).then(() => say(`Copied: ${c.open}`), () => say(c.open!))
+    },
+    [say]
+  )
+  const onHand = useCallback((id: string) => boardId && void startJob(() => api.hand(boardId, id)), [boardId, startJob])
+  const busyItems = useMemo(() => new Set(jobs.filter(j => j.state === 'running' && j.item).map(j => j.item!)), [jobs])
+
   const newBoard = async () => {
     const created = await run(() => api.create('Untitled board'))
-    if (created?.board) open(created.board.id)
+    if (created?.board) go({ kind: 'board', id: created.board.id })
   }
   const planBoard = async (description: string, layout: Layout | undefined, signal: AbortSignal) => {
     const created = await api.fromPlan(description, layout, signal)
     setPlanOpen(false)
-    open(created.board.id)
-    void refresh()
+    go({ kind: 'board', id: created.board.id })
   }
   const deleteBoard = async () => {
     if (!view || !window.confirm(`Delete "${view.board.name}"? This can't be undone.`)) return
     await run(() => api.remove(view.board.id).then(() => ({})))
     setMenu(false)
-    open(boards.find(b => b.id !== view.board.id)?.id ?? null)
+    const next = boards.find(b => b.id !== view.board.id)
+    go(next ? { kind: 'board', id: next.id } : { kind: 'home' })
   }
   const rename = async (name: string) => {
     if (view && name.trim() && name !== view.board.name) await run(() => api.rename(view.board.id, name))
@@ -116,6 +188,8 @@ export function App() {
   }
 
   const pending = view?.proposals.reduce((n, p) => n + p.items.filter(i => i.state === 'pending').length, 0) ?? 0
+  const routeRunning = jobs.some(j => j.kind === 'route' && j.state === 'running')
+  const hasRoute = Boolean(view?.board.items.some(i => i.kind === 'group') && view.board.items.some(i => i.kind === 'action' && !i.done))
 
   if (!api.hasToken()) {
     return (
@@ -134,38 +208,83 @@ export function App() {
         <button className="btn" data-variant="quiet" onClick={() => setMenu(m => !m)} aria-haspopup="menu" aria-expanded={menu}>
           <Icon name="boards" /> Boards <Icon name="chevron" size={14} />
         </button>
-        {view && (
-          <input
-            key={view.board.id + view.board.name}
-            className="bar-title"
-            defaultValue={view.board.name}
-            aria-label="Board name"
-            onBlur={e => void rename(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-          />
+        <button className="btn" data-variant="quiet" aria-pressed={route.kind === 'changes' || route.kind === 'change'} onClick={() => go({ kind: 'changes' })}>
+          Changes
+        </button>
+        {view && route.kind === 'board' && (
+          <>
+            <input
+              key={view.board.id + view.board.name}
+              className="bar-title"
+              defaultValue={view.board.name}
+              aria-label="Board name"
+              onBlur={e => void rename(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+            />
+            <div className="bar-group">
+              <button className="icon-btn" title="Undo (Cmd Z)" disabled={!view.history.canUndo} onClick={() => void undo()}>
+                <Icon name="undo" />
+              </button>
+              <button className="icon-btn" title="Redo (Shift Cmd Z)" disabled={!view.history.canRedo} onClick={() => void redo()}>
+                <Icon name="redo" />
+              </button>
+            </div>
+          </>
         )}
-        <div className="bar-group">
-          <button className="icon-btn" title="Undo (Cmd Z)" disabled={!view?.history.canUndo} onClick={() => void undo()}>
-            <Icon name="undo" />
-          </button>
-          <button className="icon-btn" title="Redo (Shift Cmd Z)" disabled={!view?.history.canRedo} onClick={() => void redo()}>
-            <Icon name="redo" />
-          </button>
-        </div>
         <div className="bar-spacer" />
+        {view && route.kind === 'board' && (
+          <>
+            {linked && (
+              <button className="btn" data-variant="quiet" onClick={() => go({ kind: 'change', id: linked.id })} title="The change this board explains">
+                Evidence
+              </button>
+            )}
+            <button className="btn" onClick={() => void startJob(() => api.suggestGroups(view.board.id))} title="One model call: groups and next steps, each with a reason, for you to accept or skip">
+              Suggest groups
+            </button>
+            {hasRoute &&
+              (routeRunning ? (
+                <button className="btn" onClick={() => jobs.filter(j => j.kind === 'route' && j.state === 'running').forEach(j => void api.stopJob(j.id))}>Stop the route</button>
+              ) : (
+                <button className="btn" onClick={() => void startJob(() => api.runRoute(view.board.id))} title="Agents travel the route stop by stop, up to three at once">
+                  Run the route
+                </button>
+              ))}
+            <div style={{ position: 'relative' }}>
+              <button className="btn" onClick={() => setExportMenu(m => !m)} aria-haspopup="menu" aria-expanded={exportMenu}>
+                Export <Icon name="chevron" size={14} />
+              </button>
+              {exportMenu && (
+                <div className="menu" role="menu" style={{ top: 38, right: 0, minWidth: 180 }} onMouseLeave={() => setExportMenu(false)}>
+                  {(['md', 'csv', 'html'] as const).map(format => (
+                    <button
+                      key={format}
+                      className="menu-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setExportMenu(false)
+                        void api.download(`/boards/${view.board.id}/export?format=${format}`).catch(e => fail(e.message))
+                      }}
+                    >
+                      {format === 'md' ? 'Markdown' : format === 'csv' ? 'CSV' : 'HTML page'}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button className="btn" aria-pressed={panel !== null} onClick={() => setPanel(p => (p ? null : linked ? 'defense' : 'suggestions'))}>
+              <Icon name="inbox" /> Panel{pending ? <span className="chip" data-tone="accent">{pending}</span> : null}
+            </button>
+          </>
+        )}
         <button className="btn" onClick={() => setPlanOpen(true)}>
           <Icon name="sparkle" /> New from plan
         </button>
-        {view && (
-          <button className="btn" aria-pressed={panelOpen} onClick={() => setPanelOpen(p => !p)}>
-            <Icon name="inbox" /> Suggestions{pending ? <span className="chip" data-tone="accent">{pending}</span> : null}
-          </button>
-        )}
         {menu && (
           <BoardMenu
             boards={boards}
             currentId={view?.board.id ?? null}
-            onOpen={open}
+            onOpen={id => go({ kind: 'board', id })}
             onNew={() => void newBoard()}
             onPlan={() => {
               setMenu(false)
@@ -178,33 +297,64 @@ export function App() {
       </header>
 
       <main className="workspace">
-        {view ? (
-          <ReactFlowProvider>
-            <Canvas view={view} apply={apply} onUndo={() => void undo()} onRedo={() => void redo()} toast={say} />
-          </ReactFlowProvider>
-        ) : (
+        {route.kind === 'changes' && <ChangesList changes={changes} onOpen={id => go({ kind: 'change', id })} onNew={() => setChangeOpen(true)} />}
+        {route.kind === 'change' && <ChangePage id={route.id} refreshKey={refreshKey} onOpenBoard={id => go({ kind: 'board', id })} onError={fail} />}
+        {route.kind === 'board' && view && (
+          <>
+            <div style={{ position: 'relative', minWidth: 0, minHeight: 0, display: 'grid' }}>
+              <JobStrip jobs={jobs} />
+              <ReactFlowProvider>
+                <Canvas
+                  view={view}
+                  apply={apply}
+                  onUndo={() => void undo()}
+                  onRedo={() => void redo()}
+                  toast={say}
+                  citations={citations}
+                  busy={busyItems}
+                  closedBook={closedBook}
+                  onHand={onHand}
+                  onAsk={ids => setAsk(ids)}
+                  openCitation={openCitation}
+                />
+              </ReactFlowProvider>
+            </div>
+            {panel && (
+              <aside className="panel" aria-label="Side panel">
+                {linked && (
+                  <div className="tabs" role="tablist">
+                    <button className="tab" role="tab" aria-selected={panel === 'defense'} onClick={() => setPanel('defense')}>Defense</button>
+                    <button className="tab" role="tab" aria-selected={panel === 'suggestions'} onClick={() => setPanel('suggestions')}>
+                      Suggestions{pending ? ` (${pending})` : ''}
+                    </button>
+                  </div>
+                )}
+                {panel === 'defense' && linked ? (
+                  <DefensePanel changeId={linked.id} refreshKey={refreshKey} citations={citations} onClosedBook={setClosedBook} onError={fail} onOpenCitation={openCitation} />
+                ) : (
+                  <ProposalsPanel
+                    board={view.board}
+                    proposals={view.proposals}
+                    onAccept={id => void decide(() => api.accept(id))}
+                    onSkip={id => void decide(() => api.skip(id))}
+                    onTakeBack={id => void decide(() => api.takeBack(id))}
+                    onAcceptAll={p => void acceptAll(p)}
+                  />
+                )}
+              </aside>
+            )}
+          </>
+        )}
+        {route.kind === 'home' && (
           <div className="empty">
-            <h1>No boards yet</h1>
-            <p>Describe a plan and Claude lays it out, or start from a blank board.</p>
+            <h1>Nothing here yet</h1>
+            <p>Describe a plan and Claude lays it out, or explain a piece of finished work you want to be able to defend.</p>
             <div style={{ display: 'flex', gap: 'var(--s-2)', justifyContent: 'center' }}>
-              <button className="btn" data-variant="primary" onClick={() => setPlanOpen(true)}>
-                New board from a plan
-              </button>
-              <button className="btn" onClick={() => void newBoard()}>
-                Blank board
-              </button>
+              <button className="btn" data-variant="primary" onClick={() => setPlanOpen(true)}>New board from a plan</button>
+              <button className="btn" onClick={() => setChangeOpen(true)}>Explain finished work</button>
+              <button className="btn" onClick={() => void newBoard()}>Blank board</button>
             </div>
           </div>
-        )}
-        {view && panelOpen && (
-          <ProposalsPanel
-            board={view.board}
-            proposals={view.proposals}
-            onAccept={id => void decide(() => api.accept(id))}
-            onSkip={id => void decide(() => api.skip(id))}
-            onTakeBack={id => void decide(() => api.takeBack(id))}
-            onAcceptAll={p => void acceptAll(p)}
-          />
         )}
         {toast && (
           <div className="toast" data-kind={toast.kind} role="status">
@@ -214,6 +364,25 @@ export function App() {
       </main>
 
       <PlanDialog open={planOpen} onClose={() => setPlanOpen(false)} onSubmit={planBoard} />
+      <NewChangeDialog
+        open={changeOpen}
+        boards={boards}
+        onClose={() => setChangeOpen(false)}
+        onCreated={change => {
+          setChangeOpen(false)
+          go({ kind: 'change', id: change.id })
+        }}
+      />
+      <AskDialog
+        open={ask !== null}
+        count={ask?.length ?? 0}
+        onClose={() => setAsk(null)}
+        onAsk={question => {
+          const ids = ask ?? []
+          setAsk(null)
+          if (boardId) void startJob(() => api.ask(boardId, question, ids))
+        }}
+      />
     </div>
   )
 }

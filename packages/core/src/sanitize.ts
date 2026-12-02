@@ -1,4 +1,4 @@
-import { LIMITS, NOTE_COLORS, type ItemData, type NoteColor } from './types.ts'
+import { CARD_ROLES, DEFENSE_STATUSES, LIMITS, NOTE_COLORS, type CardRole, type DefenseStatus, type ItemData, type NoteColor, type Progress } from './types.ts'
 
 export class InvalidChange extends Error {}
 
@@ -23,6 +23,20 @@ const optional = (value: unknown, limit: number): string | undefined => {
 }
 const groupRef = (value: unknown): string | undefined => (typeof value === 'string' && value ? value.slice(0, 64) : undefined)
 
+/** Evidence record ids a card cites: strings, deduped, at most 40. */
+const evidenceIds = (value: unknown): string[] | undefined => {
+  if (!Array.isArray(value)) return undefined
+  const ids = [...new Set(value.filter((v): v is string => typeof v === 'string' && v.length > 0 && v.length <= 300))].slice(0, 40)
+  return ids.length ? ids : undefined
+}
+
+const progress = (value: unknown): Progress | undefined => {
+  if (!value || typeof value !== 'object') return undefined
+  const p = value as Record<string, unknown>
+  if (p.state !== 'working' && p.state !== 'done' && p.state !== 'failed') return undefined
+  return { state: p.state, detail: optional(p.detail, 200), at: num(p.at, Date.now(), 0, 1e15) }
+}
+
 export const NOTE_SIZE = { w: 200, h: 120 }
 export const CARD_SIZE = { w: 320, h: 220 }
 
@@ -36,7 +50,7 @@ export function sanitizeItem(raw: Record<string, unknown>): ItemData {
   })
   switch (raw.kind) {
     case 'note':
-      return { kind: 'note', ...box(NOTE_SIZE.w, NOTE_SIZE.h), text: clean(raw.text, LIMITS.text), color: color(raw.color), group: groupRef(raw.group) }
+      return { kind: 'note', ...box(NOTE_SIZE.w, NOTE_SIZE.h), text: clean(raw.text, LIMITS.text), color: color(raw.color), group: groupRef(raw.group), progress: progress(raw.progress) }
     case 'action':
       return {
         kind: 'action',
@@ -45,7 +59,8 @@ export function sanitizeItem(raw: Record<string, unknown>): ItemData {
         owner: optional(raw.owner, 40),
         due: optional(raw.due, 40),
         done: raw.done === true ? true : undefined,
-        group: groupRef(raw.group)
+        group: groupRef(raw.group),
+        progress: progress(raw.progress)
       }
     case 'text':
       return {
@@ -78,7 +93,11 @@ export function sanitizeItem(raw: Record<string, unknown>): ItemData {
         body: clean(raw.body, LIMITS.cardBody, true),
         for: groupRef(raw.for),
         by: raw.by === 'agent' || raw.by === 'you' ? raw.by : 'claude',
-        group: groupRef(raw.group)
+        group: groupRef(raw.group),
+        role: CARD_ROLES.includes(raw.role as CardRole) ? (raw.role as CardRole) : undefined,
+        evidence: evidenceIds(raw.evidence),
+        area: optional(raw.area, 120),
+        status: DEFENSE_STATUSES.includes(raw.status as DefenseStatus) ? (raw.status as DefenseStatus) : undefined
       }
     case 'stroke': {
       const points = Array.isArray(raw.points) ? raw.points.slice(0, 4000).map(p => num(p, 0)) : []

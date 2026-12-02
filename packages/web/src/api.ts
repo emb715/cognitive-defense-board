@@ -1,4 +1,17 @@
+import type { Job } from '../../core/src/agents/jobs.ts'
+import type { AreaStanding, Grade, Question } from '../../core/src/defense/defense.ts'
+import type { Citation } from '../../core/src/evidence/provenance.ts'
+import type { Change as Work, ChangeSummary } from '../../core/src/evidence/store.ts'
+import type { ChangeScope, EvidenceRecord } from '../../core/src/evidence/types.ts'
 import type { Board, Change, Layout, Proposal } from '../../core/src/types.ts'
+
+export type { AreaStanding, ChangeScope, ChangeSummary, Citation, Grade, Job, Question, Work }
+export type CitationInfo = Citation & { title: string; kind: string; source: string; at: number; text: string; redactions: number }
+export type TimelineRecord = EvidenceRecord & { citation: Citation; redactions: number }
+export type DrillQuestion = Pick<Question, 'id' | 'kind' | 'area' | 'prompt' | 'card'> & Partial<Pick<Question, 'expected' | 'evidence'>>
+export type DrillView = { id: string; change: string; board: string; startedAt: number; finishedAt: number | null; readiness: number | null; questions: DrillQuestion[]; answers: Array<{ question: string; answer: string; grade: Grade; at: number }> }
+export type DefenseState = { standings: AreaStanding[]; readiness: number; drills: Array<{ id: string; startedAt: number; finishedAt: number | null; readiness: number | null; questions: number; answered: number }> }
+export type SessionSummary = { sessionId: string; title: string; gitBranch?: string; cwd?: string; startedAt: number; endedAt: number; messages: number }
 
 export type History = { canUndo: boolean; canRedo: boolean }
 export type BoardView = { board: Board; history: History; proposals: Proposal[] }
@@ -46,7 +59,66 @@ export const api = {
   redo: (id: string) => post<BoardView & { done: boolean; skipped: number }>(`/boards/${id}/redo`),
   accept: (itemId: string) => post<BoardView>(`/proposal-items/${itemId}/accept`),
   skip: (itemId: string) => post<{ ok: true }>(`/proposal-items/${itemId}/skip`),
-  takeBack: (itemId: string) => post<BoardView>(`/proposal-items/${itemId}/take-back`)
+  takeBack: (itemId: string) => post<BoardView>(`/proposal-items/${itemId}/take-back`),
+
+  // Changes and evidence
+  changes: () => call<{ changes: ChangeSummary[] }>('/changes').then(r => r.changes),
+  change: (id: string) => call<{ change: Work; jobs: Job[] } & DefenseState>(`/changes/${id}`),
+  createChange: (name: string, scope: ChangeScope) => post<{ change: Work }>('/changes', { name, scope }).then(r => r.change),
+  updateChange: (id: string, fields: { name?: string; scope?: ChangeScope }) => call<{ change: Work }>(`/changes/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }).then(r => r.change),
+  deleteChange: (id: string) => call<{ ok: true }>(`/changes/${id}`, { method: 'DELETE' }),
+  collect: (id: string) => post<{ job: Job }>(`/changes/${id}/collect`).then(r => r.job),
+  timeline: (id: string, query: { source?: string[]; q?: string; limit?: number; offset?: number }) => {
+    const params = new URLSearchParams()
+    if (query.source?.length) params.set('source', query.source.join(','))
+    if (query.q) params.set('q', query.q)
+    params.set('limit', String(query.limit ?? 200))
+    params.set('offset', String(query.offset ?? 0))
+    return call<{ total: number; records: TimelineRecord[] }>(`/changes/${id}/timeline?${params}`)
+  },
+  whatHappened: (id: string) => post<{ job: Job }>(`/changes/${id}/what-happened`, {}).then(r => r.job),
+  sessions: (repo?: string, since?: string, until?: string) => {
+    const params = new URLSearchParams()
+    if (repo) params.set('repo', repo)
+    if (since) params.set('since', since)
+    if (until) params.set('until', until)
+    return call<{ sessions: SessionSummary[] }>(`/sessions?${params}`).then(r => r.sessions)
+  },
+  addTranscript: (name: string, text: string) => post<{ transcript: { id: string; name: string; redactions: number; chars: number } }>('/transcripts', { name, text }).then(r => r.transcript),
+  repo: (path: string) => call<{ ok: boolean; error?: string; root?: string; github?: string | null; branches?: string[] }>(`/repo?path=${encodeURIComponent(path)}`),
+
+  // Citations and exports
+  citations: (boardId: string) => call<{ citations: Record<string, CitationInfo>; change: Work | null }>(`/boards/${boardId}/citations`),
+  download: async (path: string) => {
+    const res = await fetch(`/api${path}`, { headers: { 'x-cdb-token': token } })
+    if (!res.ok) throw new ApiError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'download failed')
+    const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'export'
+    const url = URL.createObjectURL(await res.blob())
+    const a = Object.assign(document.createElement('a'), { href: url, download: name })
+    document.body.append(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  },
+
+  // Defense
+  defense: (changeId: string) => call<DefenseState>(`/changes/${changeId}/defense`),
+  startDrill: (changeId: string, count: number) => post<{ drill: DrillView }>(`/changes/${changeId}/drills`, { count }).then(r => r.drill),
+  drill: (id: string) => call<{ drill: DrillView }>(`/drills/${id}`).then(r => r.drill),
+  answer: (drillId: string, question: string, answer: string, signal?: AbortSignal) =>
+    post<{ grade: Grade; question: Question; drill: DrillView }>(`/drills/${drillId}/answers`, { question, answer }, signal),
+  finishDrill: (drillId: string) => post<{ readiness: number; standings: AreaStanding[]; drill: DrillView }>(`/drills/${drillId}/finish`),
+
+  // Agents
+  hand: (boardId: string, item: string) => post<{ job: Job }>(`/boards/${boardId}/hand`, { item }).then(r => r.job),
+  ask: (boardId: string, question: string, ids: string[]) => post<{ job: Job }>(`/boards/${boardId}/ask`, { question, ids }).then(r => r.job),
+  suggestGroups: (boardId: string) => post<{ job: Job }>(`/boards/${boardId}/group-suggestions`).then(r => r.job),
+  runRoute: (boardId: string) => post<{ job: Job }>(`/boards/${boardId}/run-route`).then(r => r.job),
+  jobs: (filter: { board?: string; change?: string }) => {
+    const params = new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][])
+    return call<{ jobs: Job[] }>(`/jobs?${params}`).then(r => r.jobs)
+  },
+  stopJob: (id: string) => post<{ stopped: boolean }>(`/jobs/${id}/stop`)
 }
 
 /** Calls `onChange` whenever anything is written to the board database, by this page or a chat. */

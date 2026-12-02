@@ -5,6 +5,8 @@ import { extname, join, normalize, resolve } from 'node:path'
 import { ModelError, type ModelRunner } from './model.ts'
 import { boardFromPlan, planFromText } from './plan.ts'
 import { InvalidChange } from './sanitize.ts'
+import { moreRoutes, type FileReply } from './routes.ts'
+import { createServices, type Services } from './services.ts'
 import { BoardStore, NotFound } from './store.ts'
 import { LAYOUTS, type Change, type Layout } from './types.ts'
 
@@ -27,14 +29,17 @@ class HttpError extends Error {
   }
 }
 
-export type HttpOptions = { store: BoardStore; runner: ModelRunner; port: number; webDir?: string; token?: string }
+export type HttpOptions = { port: number; webDir?: string; token?: string; services?: Services; store?: BoardStore; runner?: ModelRunner }
 
 /**
  * The canvas's backend. Local only: bound to 127.0.0.1, Host header checked (no DNS rebinding),
  * and every API call carries a token the server makes at launch and writes into the page.
  */
 export function createHttpServer(options: HttpOptions): { server: Server; token: string } {
-  const { store, runner, port } = options
+  const { port } = options
+  const services = options.services ?? createServices({ boards: options.store, model: options.runner })
+  const store = services.boards
+  const runner = services.model
   const token = options.token ?? randomBytes(24).toString('hex')
   const webDir = options.webDir && existsSync(options.webDir) ? resolve(options.webDir) : null
   const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`])
@@ -118,6 +123,10 @@ export function createHttpServer(options: HttpOptions): { server: Server; token:
       }
       if (parts[2] === 'take-back') return view(store.takeBack(id).board.id)
     }
+    const abort = new AbortController()
+    res.on('close', () => !res.writableEnded && abort.abort())
+    const more = await moreRoutes(services, { method, parts, url, body: () => body(req), signal: abort.signal })
+    if (more !== undefined) return more
     throw new HttpError(404, 'no such endpoint')
   }
 
@@ -176,7 +185,13 @@ export function createHttpServer(options: HttpOptions): { server: Server; token:
       const given = url.pathname === '/api/events' ? url.searchParams.get('token') : req.headers['x-cdb-token']
       if (given !== token) throw new HttpError(401, 'missing or wrong token; reload the page')
       if (url.pathname === '/api/events') return events(req, res)
-      send(200, await api(req, res, url))
+      const result = await api(req, res, url)
+      if (result && typeof result === 'object' && 'file' in result) {
+        const { file } = result as FileReply
+        res.writeHead(200, { 'content-type': file.type, 'content-disposition': `attachment; filename="${file.name.replace(/[^\w.-]/g, '_')}"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+        return res.end(file.body)
+      }
+      send(200, result)
     } catch (error) {
       if (res.headersSent) return res.end()
       if (error instanceof HttpError) return send(error.status, { error: error.message })

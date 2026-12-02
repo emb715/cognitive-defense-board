@@ -1,6 +1,7 @@
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from '@xyflow/react'
 import { createContext, useContext, useEffect, useRef, type KeyboardEvent } from 'react'
-import type { Item } from '../../core/src/types.ts'
+import type { CardRole, Item } from '../../core/src/types.ts'
+import type { CitationInfo } from './api.ts'
 
 /** What a node can ask the board to do. Provided once by the canvas. */
 export type NodeActions = {
@@ -9,6 +10,12 @@ export type NodeActions = {
   commit: (id: string, fields: Record<string, unknown>) => void
   stopEditing: () => void
   resize: (id: string, box: { x: number; y: number; w: number; h: number }) => void
+  /** How each evidence id reads and opens, for this board. */
+  citations: Record<string, CitationInfo>
+  hand: (id: string) => void
+  openCitation: (info: CitationInfo) => void
+  /** Items an agent is on right now. */
+  busy: Set<string>
 }
 export const NodeActionsContext = createContext<NodeActions | null>(null)
 const useActions = () => {
@@ -106,8 +113,30 @@ export function NoteNode({ id, data, selected }: NodeProps<ItemNode>) {
             {item.due && <span className="chip">due {item.due}</span>}
           </div>
         )}
+        <NoteFooter id={id} item={item} selected={selected} />
       </div>
       <Handles />
+    </>
+  )
+}
+
+/** What an agent is doing on this note, and the button that hands it over. */
+function NoteFooter({ id, item, selected }: { id: string; item: Item; selected: boolean }) {
+  const { hand, busy } = useActions()
+  const progress = 'progress' in item ? item.progress : undefined
+  const working = busy.has(id) || progress?.state === 'working'
+  return (
+    <>
+      {progress && progress.state !== 'done' && (
+        <div className="note-progress" data-state={working ? 'working' : progress.state} title={progress.detail}>
+          {working ? progress.detail || 'Claude is on it' : `Failed: ${progress.detail ?? 'unknown error'}`}
+        </div>
+      )}
+      {selected && !working && 'text' in item && item.text && (
+        <button className="btn nodrag" data-size="sm" onClick={() => hand(id)} title="An agent does this item and delivers the result beside it">
+          Hand to Claude
+        </button>
+      )}
     </>
   )
 }
@@ -152,17 +181,31 @@ export function FrameNode({ id, data, selected }: NodeProps<ItemNode>) {
   )
 }
 
+const ROLE_LABEL: Partial<Record<CardRole, string>> = {
+  area: 'Area', decision: 'Decision', invariant: 'Invariant', risk: 'Risk', loose_end: 'Loose end', follow_up: 'Follow-up',
+  plan: 'Plan vs. actual', timeline: 'Timeline', summary: 'Summary', study: 'Study', answer: 'Answer', brief: 'Brief'
+}
+/** Findings must show their evidence; a finding with none says so. Delivered results cite inside their text. */
+const CITED_ROLES = new Set<CardRole>(['area', 'decision', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'summary', 'study'])
+const STATUS_LABEL = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" } as const
+
 export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
-  const { editingId, commit, stopEditing } = useActions()
+  const { editingId, commit, stopEditing, citations, openCitation } = useActions()
   const item = data.item
   if (item.kind !== 'card') return null
+  const cited = (item.evidence ?? []).map(e => citations[e]).filter((c): c is CitationInfo => Boolean(c))
+  const showCites = cited.length > 0 || (item.role !== undefined && CITED_ROLES.has(item.role))
   return (
     <>
       <Resizer id={id} selected={selected} item={item} min={{ w: 200, h: 120 }} />
-      <div className="card">
+      <div className="card" data-status={item.status} data-role={item.role}>
         <div className="card-head">
-          <span className="card-title">{item.title}</span>
-          <span className="chip" data-tone="accent">{item.by === 'you' ? 'You' : item.by === 'agent' ? 'Agent' : 'Claude'}</span>
+          <span className="card-title" title={item.title}>{item.title}</span>
+          {item.status ? (
+            <span className="status-word" data-status={item.status}>{STATUS_LABEL[item.status]}</span>
+          ) : (
+            <span className="chip" data-tone="accent">{(item.role && ROLE_LABEL[item.role]) || (item.by === 'you' ? 'You' : item.by === 'agent' ? 'Agent' : 'Claude')}</span>
+          )}
         </div>
         {editingId === id ? (
           <div className="card-body">
@@ -170,6 +213,20 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
           </div>
         ) : (
           <div className="card-body nowheel">{item.body}</div>
+        )}
+        {showCites && (
+          <div className="cite-set nodrag">
+            {cited.length === 0 ? (
+              <span className="cite" data-inferred title="No evidence backs this card">inferred</span>
+            ) : (
+              cited.slice(0, 8).map((c, i) => (
+                <button key={i} className="cite" title={`${c.title}${c.open ? `\n${c.open}` : ''}`} onClick={() => openCitation(c)}>
+                  {c.label}
+                </button>
+              ))
+            )}
+            {cited.length > 8 && <span className="cite" data-more title={`${cited.length - 8} more`}>+{cited.length - 8}</span>}
+          </div>
         )}
       </div>
       <Handles />

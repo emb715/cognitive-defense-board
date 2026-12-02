@@ -3,9 +3,17 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { describeBoard, UNTRUSTED } from './describe.ts'
 import { normalizePlan } from './layout.ts'
+import { DefenseStore } from './defense/defense.ts'
+import { listSessions } from './evidence/claude-code.ts'
+import { collectChange } from './evidence/collect.ts'
+import { cite, githubRepoFrom } from './evidence/provenance.ts'
+import { toCsv, toHtml, toMarkdown } from './export.ts'
 import { boardFromPlan } from './plan.ts'
 import { InvalidChange } from './sanitize.ts'
+import { createServices, type Services } from './services.ts'
 import { BoardStore, NotFound } from './store.ts'
+import { allRecords, buildWhatHappened, packFor } from './whathappened/build.ts'
+import { FINDINGS_SYSTEM } from './whathappened/findings.ts'
 import { LAYOUTS, NOTE_COLORS, type ProposalItemPayload } from './types.ts'
 
 const reply = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] })
@@ -16,12 +24,15 @@ export const boardUrl = (id: string) => `http://127.0.0.1:${process.env.CDB_PORT
 const reason = z.string().describe('A short reason the person can read when deciding.')
 
 /** The agent half: any Claude chat with this server can read boards and propose changes to them. */
-export function createMcpServer(store = new BoardStore()): McpServer {
-  const server = new McpServer({ name: 'cognitive-defense-board', version: '0.1.0' })
+export function createMcpServer(source: BoardStore | Services = createServices()): McpServer {
+  const services = source instanceof BoardStore ? createServices({ boards: source }) : source
+  const store = services.boards
+  const evidence = services.evidence
+  const server = new McpServer({ name: 'cognitive-defense-board', version: '0.2.0' })
 
-  const guard = async <T>(work: () => T) => {
+  const guard = async <T>(work: () => T | Promise<T>) => {
     try {
-      return reply(work())
+      return reply(await work())
     } catch (error) {
       if (error instanceof InvalidChange || error instanceof NotFound) return refuse(error.message)
       throw error
@@ -132,6 +143,147 @@ export function createMcpServer(store = new BoardStore()): McpServer {
         const proposal = store.propose(found.id, { from: 'claude', summary: input.summary, items })
         return { ok: true, proposal: proposal.id, waiting_for_review: proposal.items.length, url: boardUrl(found.id), tell_the_person: 'Your changes wait on the board for them to accept or skip.' }
       })
+    }
+  )
+
+  // --- changes and evidence ---------------------------------------------------------------------
+
+  const findChange = (ref: string) => {
+    const change = evidence.findChange(ref)
+    if (!change) throw new NotFound(`No change matches ${JSON.stringify(ref)}. Known: ${evidence.listChanges().slice(0, 20).map(c => c.name).join(', ') || 'none yet'}`)
+    return change
+  }
+
+  const scopeShape = {
+    repo: z.string().optional().describe('Absolute path of the git repository.'),
+    commits: z.object({ range: z.string().optional(), shas: z.array(z.string()).optional() }).optional().describe('A range like "abc123..def456", or SHAs.'),
+    branch: z.object({ name: z.string(), base: z.string().optional() }).optional(),
+    prs: z.array(z.number().int()).optional(),
+    since: z.string().optional().describe('ISO date or timestamp.'),
+    until: z.string().optional(),
+    sessions: z.array(z.string()).optional().describe('Claude Code session ids (see sessions_list).'),
+    transcripts: z.array(z.string()).optional().describe('Ids from transcript_add.'),
+    planBoard: z.string().optional().describe('Board id or name of the plan this work started from.'),
+    paths: z.array(z.string()).optional()
+  }
+
+  server.registerTool(
+    'sessions_list',
+    { title: 'List Claude Code sessions', description: 'Claude Code sessions stored on this computer (~/.claude/projects), newest first, optionally for one repository and time window: id, title, branch, when.', inputSchema: { repo: z.string().optional(), since: z.string().optional(), until: z.string().optional() }, annotations: { readOnlyHint: true } },
+    async input => guard(async () => ({ ok: true, sessions: (await listSessions({ projectsDir: services.projectsDir, ...input })).slice(0, 50).map(x => ({ session: x.sessionId, title: x.title, branch: x.gitBranch, cwd: x.cwd, started: new Date(x.startedAt).toISOString(), ended: new Date(x.endedAt).toISOString(), messages: x.messages })) }))
+  )
+
+  server.registerTool(
+    'transcript_add',
+    { title: 'Add a pasted transcript', description: 'Keep a pasted or exported chat transcript (Claude.ai export JSON, JSON messages, JSONL, or "User:/Claude:" text) as evidence. Secrets are stripped before it is stored. Returns an id to put in a change\'s scope.', inputSchema: { name: z.string(), text: z.string() } },
+    async input => guard(() => ({ ok: true, ...evidence.addTranscript(input.name, input.text) }))
+  )
+
+  server.registerTool(
+    'change_create',
+    { title: 'Describe a piece of finished work', description: 'Create a "change": the scope of finished work to explain. Any combination of sessions, a commit range, a branch, PRs, a date range, pasted transcripts and the plan board.', inputSchema: { name: z.string(), scope: z.object(scopeShape) } },
+    async input => guard(() => ({ ok: true, change: evidence.createChange(input.name, input.scope) }))
+  )
+
+  server.registerTool(
+    'change_list',
+    { title: 'List changes', description: 'Changes described so far, with how much evidence each has and its "What happened" board.', annotations: { readOnlyHint: true } },
+    async () => guard(() => ({ ok: true, changes: evidence.listChanges().map(c => ({ change: c.id, name: c.name, scope: c.scope, evidence: c.counts, collected: c.collectedAt ? new Date(c.collectedAt).toISOString() : null, board: c.board, warnings: c.warnings })) }))
+  )
+
+  server.registerTool(
+    'change_collect',
+    { title: 'Collect evidence', description: 'Read the evidence a change covers from Claude Code sessions, pasted transcripts, git, GitHub (gh) and the plan board. Local and read-only; secrets are stripped before anything is stored. Can take a minute.', inputSchema: { change: z.string().describe('Change id or name.') } },
+    async input => guard(async () => ({ ok: true, ...(await collectChange(store, evidence, findChange(input.change).id, services.adapters, { run: services.run, projectsDir: services.projectsDir })) }))
+  )
+
+  server.registerTool(
+    'change_timeline',
+    {
+      title: 'Read a change\'s evidence',
+      description: `The evidence of a change in time order: sessions, commits, file changes, PRs, review comments, checks, plan items. Each record has an id and a citation (commit and file:line, PR comment URL, session id and time). ${UNTRUSTED}`,
+      inputSchema: {
+        change: z.string(),
+        sources: z.array(z.enum(['claude-code', 'transcript', 'git', 'github', 'plan-board'])).optional(),
+        kinds: z.array(z.string()).optional(),
+        query: z.string().optional(),
+        limit: z.number().int().min(1).max(500).optional(),
+        offset: z.number().int().min(0).optional()
+      },
+      annotations: { readOnlyHint: true }
+    },
+    async input =>
+      guard(() => {
+        const change = findChange(input.change)
+        const page = evidence.timeline(change.id, { sources: input.sources, kinds: input.kinds as never, query: input.query, limit: input.limit ?? 100, offset: input.offset })
+        const gh = githubRepoFrom(page.records) ?? githubRepoFrom(evidence.timeline(change.id, { sources: ['github'], limit: 1 }).records)
+        return { ok: true, total: page.total, records: page.records.map(r => ({ id: r.id, kind: r.kind, at: new Date(r.at).toISOString(), title: r.title, text: r.text.slice(0, 1500), cite: cite(r.ref, gh) })), note: UNTRUSTED }
+      })
+  )
+
+  server.registerTool(
+    'whathappened_evidence',
+    {
+      title: 'Evidence pack for "What happened"',
+      description: `The evidence of a change packed for explaining it: every item has a handle like E12, plus the areas the code changed in. Read it, then call whathappened_write with findings that cite handles. The instructions for writing findings come back with it. ${UNTRUSTED}`,
+      inputSchema: { change: z.string() },
+      annotations: { readOnlyHint: true }
+    },
+    async input =>
+      guard(() => {
+        const { pack, areas } = packFor(evidence, findChange(input.change).id)
+        return { ok: true, areas, items: pack.included, omitted: pack.omitted, how_to_write_findings: FINDINGS_SYSTEM, evidence: pack.text, note: UNTRUSTED }
+      })
+  )
+
+  server.registerTool(
+    'whathappened_write',
+    {
+      title: 'Write the "What happened" board',
+      description: 'Build the "What happened" board for a change from findings you wrote after reading whathappened_evidence: summary, areas, decisions, invariants, risks, plan vs. actual. Every item cites handles (E12) from that pack; an item citing none is shown as inferred. Makes a new board each time.',
+      inputSchema: {
+        change: z.string(),
+        findings: z.object({
+          summary: z.string(),
+          summary_evidence: z.array(z.string()).optional(),
+          areas: z.array(z.object({ name: z.string(), what_changed: z.string(), before: z.string().optional(), after: z.string().optional(), evidence: z.array(z.string()) })).optional(),
+          decisions: z.array(z.object({ title: z.string(), decided: z.string(), alternatives: z.array(z.string()), why: z.string(), tradeoffs: z.array(z.string()), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
+          invariants: z.array(z.object({ title: z.string(), relies_on: z.string(), breaks_if: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
+          risks: z.array(z.object({ title: z.string(), kind: z.enum(['risk', 'loose_end', 'follow_up']), detail: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
+          plan_vs_actual: z.array(z.object({ planned: z.string(), actual: z.string(), status: z.enum(['done', 'changed', 'dropped', 'added']), why: z.string(), evidence: z.array(z.string()) })).optional()
+        })
+      }
+    },
+    async input =>
+      guard(async () => {
+        const result = await buildWhatHappened({ boards: store, evidence }, findChange(input.change).id, { findings: input.findings })
+        return { ok: true, board: result.board.id, cited_cards: result.cited, inferred_cards: result.inferred, url: boardUrl(result.board.id), tell_the_person: `The "What happened" board is ready at ${boardUrl(result.board.id)}.` }
+      })
+  )
+
+  server.registerTool(
+    'defense_status',
+    { title: 'Defense readiness', description: 'How ready the person is to defend a change: readiness 0-100, each area defended / shaky / can\'t explain / not asked yet, and their drill history. Drills themselves run on the board.', inputSchema: { change: z.string() }, annotations: { readOnlyHint: true } },
+    async input =>
+      guard(() => {
+        const change = findChange(input.change)
+        if (!change.board) return { ok: true, readiness: 0, note: 'No "What happened" board yet, so no drills.' }
+        const board = store.getBoard(change.board)
+        const standings = services.defense.standings(change.id, board)
+        return { ok: true, readiness: DefenseStore.readiness(standings), standings, drills: services.defense.drills(change.id).map(d => ({ started: new Date(d.startedAt).toISOString(), readiness: d.readiness, answered: d.answers.length, of: d.questions.length })) }
+      })
+  )
+
+  server.registerTool(
+    'board_export',
+    { title: 'Export a board', description: 'A board as Markdown, CSV or a self-contained HTML page, with citations for every card.', inputSchema: { board: z.string(), format: z.enum(['md', 'csv', 'html']) }, annotations: { readOnlyHint: true } },
+    async input => {
+      const found = store.findBoard(input.board)
+      if (!found) return noBoard(input.board)
+      const change = evidence.changeForBoard(found.id)
+      const records = change ? allRecords(evidence, change.id) : []
+      const text = input.format === 'csv' ? toCsv(found, records) : input.format === 'html' ? toHtml(found, records) : toMarkdown(found, records)
+      return { content: [{ type: 'text' as const, text }] }
     }
   )
 

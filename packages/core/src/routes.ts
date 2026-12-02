@@ -1,0 +1,226 @@
+import { askAbout, handToClaude, itemsInArea, runRoute, suggestGroups, type Deps } from './agents/ops.ts'
+import { DefenseStore, defenseBrief, gradeAnswer, markBoard, type Drill } from './defense/defense.ts'
+import { listSessions } from './evidence/claude-code.ts'
+import { collectChange } from './evidence/collect.ts'
+import { githubRepoOf } from './evidence/git.ts'
+import { cite, githubRepoFrom } from './evidence/provenance.ts'
+import { runCommand } from './evidence/run.ts'
+import type { RecordKind, SourceKind } from './evidence/types.ts'
+import { toCsv, toHtml, toMarkdown } from './export.ts'
+import { InvalidChange } from './sanitize.ts'
+import type { Services } from './services.ts'
+import { NotFound } from './store.ts'
+import type { Board } from './types.ts'
+import { allRecords, buildWhatHappened } from './whathappened/build.ts'
+
+/** A response that is a file to save rather than JSON. */
+export type FileReply = { file: { name: string; type: string; body: string } }
+
+type Request = { method: string; parts: string[]; url: URL; body: () => Promise<Record<string, unknown>>; signal: AbortSignal }
+
+const deps = (s: Services): Deps => ({ boards: s.boards, evidence: s.evidence, agents: s.agents, model: s.model })
+
+/** The evidence records cited anywhere on a board, with how each reads and where it opens. */
+export function citationsFor(s: Services, board: Board) {
+  const ids = [...new Set(board.items.flatMap(i => (i.kind === 'card' ? (i.evidence ?? []) : [])))]
+  const records = s.evidence.records(ids)
+  const change = s.evidence.changeForBoard(board.id)
+  // Commit links need the GitHub repo; any GitHub record of the change names it.
+  const gh = githubRepoFrom(records) ?? (change ? githubRepoFrom(s.evidence.timeline(change.id, { sources: ['github'], limit: 1 }).records) : undefined)
+  return Object.fromEntries(records.map(r => [r.id, { ...cite(r.ref, gh), title: r.title, kind: r.kind, source: r.source, at: r.at, text: r.text.slice(0, 1200), redactions: r.redactions }]))
+}
+
+/** A drill as the page sees it while it runs: no expected answers, no evidence, until a question is answered. */
+function drillView(drill: Drill) {
+  return {
+    ...drill,
+    questions: drill.questions.map(q => {
+      const answered = drill.answers.some(a => a.question === q.id)
+      return answered ? q : { id: q.id, kind: q.kind, area: q.area, prompt: q.prompt, card: q.card }
+    })
+  }
+}
+
+function defenseState(s: Services, changeId: string) {
+  const change = s.evidence.change(changeId)
+  const board = change.board ? s.boards.getBoard(change.board) : null
+  const standings = board ? s.defense.standings(changeId, board) : []
+  return {
+    standings,
+    readiness: DefenseStore.readiness(standings),
+    drills: s.defense.drills(changeId).map(d => ({ id: d.id, startedAt: d.startedAt, finishedAt: d.finishedAt, readiness: d.readiness, questions: d.questions.length, answered: d.answers.length }))
+  }
+}
+
+const isRepo = async (path: string) => (await runCommand(['git', '-C', path, 'rev-parse', '--show-toplevel'], { timeoutMs: 10_000 }).catch(() => ({ code: 1, stdout: '', stderr: '' })))
+
+/** Routes for changes, evidence, Defense mode, agents and exports. Undefined when none matches. */
+export async function moreRoutes(s: Services, r: Request): Promise<unknown | FileReply | undefined> {
+  const { method, parts, url } = r
+  const [a, id, b, c] = parts
+
+  // --- changes and evidence ----------------------------------------------------------------------
+  if (a === 'changes' && !id && method === 'GET') return { changes: s.evidence.listChanges() }
+  if (a === 'changes' && !id && method === 'POST') {
+    const input = await r.body()
+    return { change: s.evidence.createChange(String(input.name ?? ''), (input.scope ?? {}) as never) }
+  }
+  if (a === 'changes' && id) {
+    if (!b && method === 'GET') return { change: s.evidence.change(id), jobs: s.jobs.list({ change: id }), ...defenseState(s, id) }
+    if (!b && method === 'PATCH') {
+      const input = await r.body()
+      return { change: s.evidence.updateChange(id, { name: input.name as string | undefined, scope: input.scope as never }) }
+    }
+    if (!b && method === 'DELETE') {
+      s.evidence.deleteChange(id)
+      return { ok: true }
+    }
+    if (b === 'collect' && method === 'POST') {
+      const change = s.evidence.change(id)
+      if (s.jobs.running('collect', {}) && s.jobs.list({ change: id }).some(j => j.state === 'running' && j.kind === 'collect')) throw new InvalidChange('Already collecting this change.')
+      return {
+        job: s.jobs.start('collect', `Collecting evidence for ${change.name}`, { change: id }, async ({ update }) => {
+          update('Reading sessions, git and GitHub')
+          const result = await collectChange(s.boards, s.evidence, id, s.adapters, { run: s.run, projectsDir: s.projectsDir })
+          update(`${result.records} records, ${result.links} links${result.redactions ? `, ${result.redactions} secrets stripped` : ''}`)
+        })
+      }
+    }
+    if (b === 'timeline' && method === 'GET') {
+      const list = (key: string) => url.searchParams.getAll(key).flatMap(v => v.split(',')).filter(Boolean)
+      const page = s.evidence.timeline(id, {
+        sources: list('source') as SourceKind[],
+        kinds: list('kind') as RecordKind[],
+        query: url.searchParams.get('q') ?? undefined,
+        limit: Number(url.searchParams.get('limit') ?? 200),
+        offset: Number(url.searchParams.get('offset') ?? 0)
+      })
+      const gh = githubRepoFrom(page.records) ?? githubRepoFrom(s.evidence.timeline(id, { sources: ['github'], limit: 1 }).records)
+      return { total: page.total, records: page.records.map(rec => ({ ...rec, citation: cite(rec.ref, gh) })) }
+    }
+    if (b === 'what-happened' && method === 'POST') {
+      const change = s.evidence.change(id)
+      const input = await r.body()
+      return {
+        job: s.jobs.start('whathappened', `Explaining ${change.name}`, { change: id }, async ({ signal, update }) => {
+          update('Reading the evidence and writing the explanation')
+          const result = await buildWhatHappened({ boards: s.boards, evidence: s.evidence, runner: s.model }, id, { findings: input.findings, signal })
+          update(`Board ready: ${result.cited} cited cards, ${result.inferred} inferred`)
+        })
+      }
+    }
+    if (b === 'defense' && method === 'GET') return defenseState(s, id)
+    if (b === 'drills' && method === 'POST') {
+      const change = s.evidence.change(id)
+      if (!change.board) throw new InvalidChange('Build the "What happened" board first: the drill asks about it.')
+      const input = await r.body()
+      const count = Math.min(Math.max(Number(input.count ?? 6) || 6, 1), 20)
+      return { drill: drillView(s.defense.start(id, s.boards.getBoard(change.board), count)) }
+    }
+    if (b === 'brief' && method === 'GET') {
+      const change = s.evidence.change(id)
+      if (!change.board) throw new InvalidChange('Build the "What happened" board first.')
+      const board = s.boards.getBoard(change.board)
+      const body = defenseBrief(change, board, s.defense.standings(id, board), s.defense.drills(id), allRecords(s.evidence, id))
+      return { file: { name: `defense-brief-${slug(change.name)}.md`, type: 'text/markdown; charset=utf-8', body } } satisfies FileReply
+    }
+  }
+
+  if (a === 'drills' && id) {
+    if (!b && method === 'GET') return { drill: drillView(s.defense.drill(id)) }
+    if (b === 'answers' && method === 'POST') {
+      const drill = s.defense.drill(id)
+      const input = await r.body()
+      const question = drill.questions.find(q => q.id === input.question)
+      if (!question) throw new NotFound('no such question in this drill')
+      const answer = String(input.answer ?? '')
+      const grade = await gradeAnswer(s.model, question, answer, s.evidence.records(question.evidence), r.signal)
+      s.defense.record(id, question.id, answer, grade)
+      return { grade, question, drill: drillView(s.defense.drill(id)) }
+    }
+    if (b === 'finish' && method === 'POST') {
+      const drill = s.defense.drill(id)
+      const board = s.boards.getBoard(drill.board)
+      const standings = s.defense.standings(drill.change, board)
+      const readiness = DefenseStore.readiness(standings)
+      s.defense.finish(id, readiness)
+      markBoard(s.boards, s.evidence, board, standings, s.defense.drills(drill.change))
+      return { readiness, standings, drill: drillView(s.defense.drill(id)) }
+    }
+  }
+
+  // --- sessions, transcripts, repos ---------------------------------------------------------------
+  if (a === 'sessions' && method === 'GET') {
+    const sessions = await listSessions({ projectsDir: s.projectsDir, repo: url.searchParams.get('repo') || undefined, since: url.searchParams.get('since') || undefined, until: url.searchParams.get('until') || undefined })
+    return { sessions: sessions.slice(0, 200) }
+  }
+  if (a === 'transcripts' && method === 'GET') return { transcripts: s.evidence.transcripts() }
+  if (a === 'transcripts' && method === 'POST') {
+    const input = await r.body()
+    return { transcript: s.evidence.addTranscript(String(input.name ?? ''), String(input.text ?? '')) }
+  }
+  if (a === 'repo' && method === 'GET') {
+    const path = url.searchParams.get('path') ?? ''
+    if (!path.startsWith('/')) throw new InvalidChange('give the repository as an absolute path')
+    const top = await isRepo(path)
+    if (top.code !== 0) return { ok: false, error: 'Not a git repository.' }
+    const root = top.stdout.trim()
+    const branches = await runCommand(['git', '-C', root, 'for-each-ref', '--sort=-committerdate', '--count=30', '--format=%(refname:short)', 'refs/heads'], { timeoutMs: 10_000 })
+    return { ok: true, root, github: await githubRepoOf(root).catch(() => null), branches: branches.stdout.split('\n').filter(Boolean) }
+  }
+
+  // --- citations, exports, agents on a board -------------------------------------------------------
+  if (a === 'boards' && id) {
+    if (b === 'citations' && method === 'GET') {
+      const board = s.boards.getBoard(id)
+      return { citations: citationsFor(s, board), change: s.evidence.changeForBoard(id) }
+    }
+    if (b === 'export' && method === 'GET') {
+      const board = s.boards.getBoard(id)
+      const change = s.evidence.changeForBoard(id)
+      const records = change ? allRecords(s.evidence, change.id) : s.evidence.records(board.items.flatMap(i => (i.kind === 'card' ? (i.evidence ?? []) : [])))
+      const format = url.searchParams.get('format') ?? 'md'
+      const name = slug(board.name)
+      if (format === 'csv') return { file: { name: `${name}.csv`, type: 'text/csv; charset=utf-8', body: toCsv(board, records) } } satisfies FileReply
+      if (format === 'html') return { file: { name: `${name}.html`, type: 'text/html; charset=utf-8', body: toHtml(board, records) } } satisfies FileReply
+      return { file: { name: `${name}.md`, type: 'text/markdown; charset=utf-8', body: toMarkdown(board, records) } } satisfies FileReply
+    }
+    if (b === 'hand' && method === 'POST') {
+      const input = await r.body()
+      const item = String(input.item ?? '')
+      if (s.jobs.running('hand', { board: id, item })) throw new InvalidChange('Claude is already on this one.')
+      const board = s.boards.getBoard(id)
+      const note = board.items.find(i => i.id === item)
+      if (!note) throw new NotFound('no such item on this board')
+      const label = `Hand to Claude: ${'text' in note ? note.text.slice(0, 60) : 'title' in note ? note.title : item}`
+      return { job: s.jobs.start('hand', label, { board: id, item }, ({ signal, update }) => handToClaude(deps(s), id, item, { signal, onActivity: update })) }
+    }
+    if (b === 'ask' && method === 'POST') {
+      const input = await r.body()
+      const board = s.boards.getBoard(id)
+      const area = input.area as { x: number; y: number; w: number; h: number } | undefined
+      const ids = Array.isArray(input.ids) ? input.ids.map(String) : area ? itemsInArea(board, area) : []
+      const question = String(input.question ?? '')
+      return { job: s.jobs.start('ask', `Ask: ${question.slice(0, 60)}`, { board: id }, ({ signal }) => askAbout(deps(s), id, question, ids, { signal })) }
+    }
+    if (b === 'group-suggestions' && method === 'POST') {
+      if (s.jobs.running('group', { board: id })) throw new InvalidChange('Already sorting this board.')
+      return { job: s.jobs.start('group', 'Suggesting groups', { board: id }, ({ signal }) => suggestGroups(deps(s), id, { signal })) }
+    }
+    if (b === 'run-route' && method === 'POST') {
+      if (s.jobs.running('route', { board: id })) throw new InvalidChange('The route is already running.')
+      return {
+        job: s.jobs.start('route', 'Running the route', { board: id }, ({ signal, update }) =>
+          runRoute(deps(s), id, { signal, onProgress: p => update(`Stop ${p.stop} of ${p.stops}: ${p.label} (${p.working} item${p.working === 1 ? '' : 's'})`) })
+        )
+      }
+    }
+  }
+
+  if (a === 'jobs' && !id && method === 'GET') return { jobs: s.jobs.list({ board: url.searchParams.get('board') ?? undefined, change: url.searchParams.get('change') ?? undefined }) }
+  if (a === 'jobs' && id && b === 'stop' && method === 'POST') return { stopped: s.jobs.stop(id) }
+  void c
+  return undefined
+}
+
+const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'board'

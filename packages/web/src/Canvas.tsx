@@ -14,7 +14,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Change, Item, NoteColor } from '../../core/src/types.ts'
 import { NOTE_COLORS } from '../../core/src/types.ts'
-import type { BoardView } from './api.ts'
+import type { BoardView, CitationInfo } from './api.ts'
 import { Icon } from './icons.tsx'
 import { bounds, boxOfNode, CLIP_PREFIX, copySelection, groupAt, itemPosition, pasteChanges, shortId, toEdges, toNodes } from './model.ts'
 import { NodeActionsContext, nodeTypes, type ItemNode, type NodeActions } from './nodes.tsx'
@@ -28,6 +28,12 @@ type Props = {
   onUndo: () => void
   onRedo: () => void
   toast: (text: string, kind?: 'info' | 'error') => void
+  citations: Record<string, CitationInfo>
+  busy: Set<string>
+  closedBook: boolean
+  onHand: (id: string) => void
+  onAsk: (ids: string[]) => void
+  openCitation: (info: CitationInfo) => void
 }
 
 const isTyping = (target: EventTarget | null) =>
@@ -42,7 +48,7 @@ const SWATCH: Record<NoteColor, string> = {
   purple: 'var(--note-purple)'
 }
 
-export function Canvas({ view, apply, onUndo, onRedo, toast }: Props) {
+export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, closedBook, onHand, onAsk, openCitation }: Props) {
   const flow = useReactFlow()
   const items = view.board.items
   const itemMap = useMemo(() => new Map(items.map(item => [item.id, item])), [items])
@@ -168,9 +174,13 @@ export function Canvas({ view, apply, onUndo, onRedo, toast }: Props) {
         if (abandoned) onUndo()
         else void apply([{ op: 'patch', id, fields }], { label: 'Edited' })
       },
-      resize: (id, box) => void apply([{ op: 'patch', id, fields: box }], { label: 'Resized' })
+      resize: (id, box) => void apply([{ op: 'patch', id, fields: box }], { label: 'Resized' }),
+      citations,
+      hand: onHand,
+      openCitation,
+      busy
     }),
-    [apply, editingId, onUndo]
+    [apply, editingId, onUndo, citations, onHand, openCitation, busy]
   )
 
   // --- creating -------------------------------------------------------------------------------
@@ -419,7 +429,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast }: Props) {
   const hasNotes = selectedItems.some(i => i.kind === 'note' || i.kind === 'action')
   return (
     <NodeActionsContext.Provider value={actions}>
-      <div className="canvas" data-tool={tool} ref={wrapper} onDoubleClick={onDoubleClick}>
+      <div className={`canvas${closedBook ? ' closed-book' : ''}`} data-tool={tool} ref={wrapper} onDoubleClick={onDoubleClick}>
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -516,6 +526,9 @@ export function Canvas({ view, apply, onUndo, onRedo, toast }: Props) {
                 )}
                 <button className="btn" data-size="sm" onClick={() => void groupSelection()} title="Group (Cmd G)">
                   Group
+                </button>
+                <button className="btn" data-size="sm" onClick={() => onAsk(selectedIds)} title="Ask Claude a question about what you selected">
+                  Ask about this
                 </button>
                 <button className="icon-btn" title="Duplicate (Cmd D)" onClick={() => void paste(copy())}>
                   <Icon name="copy" />

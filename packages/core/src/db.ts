@@ -55,6 +55,76 @@ create table if not exists proposals (
   at integer not null
 );
 
+-- Evidence. A change is a piece of finished work: a scope (sessions, commits, branch, PRs, dates).
+create table if not exists changes (
+  id text primary key,
+  name text not null,
+  scope text not null,
+  created_at integer not null,
+  updated_at integer not null,
+  collected_at integer,
+  warnings text not null default '[]',
+  board text
+);
+
+-- One row per source item, shared by every change that covers it. Secrets stripped before insert.
+create table if not exists records (
+  id text primary key,
+  source text not null,
+  kind text not null,
+  at integer not null,
+  ref text not null,
+  title text not null,
+  text text not null,
+  meta text not null,
+  redactions integer not null default 0,
+  fetched_at integer not null
+);
+create index if not exists records_at on records(at);
+
+create table if not exists change_records (
+  change text not null references changes(id) on delete cascade,
+  record text not null,
+  primary key (change, record)
+);
+
+create table if not exists links (
+  src text not null,
+  dst text not null,
+  why text not null,
+  primary key (src, dst, why)
+);
+create index if not exists links_dst on links(dst);
+
+-- Pasted or exported chats, stored already stripped of secrets.
+create table if not exists transcripts (
+  id text primary key,
+  name text not null,
+  text text not null,
+  imported_at integer not null,
+  redactions integer not null default 0
+);
+
+-- Defense drills: questions asked about a change, answers given with the code closed, and grades.
+create table if not exists drills (
+  id text primary key,
+  change text not null references changes(id) on delete cascade,
+  board text not null,
+  started_at integer not null,
+  finished_at integer,
+  readiness real,
+  questions text not null
+);
+
+create table if not exists drill_answers (
+  id text primary key,
+  drill text not null references drills(id) on delete cascade,
+  question text not null,
+  answer text not null,
+  grade text not null,
+  at integer not null
+);
+
 create table if not exists proposal_items (
   id text primary key,
   proposal text not null references proposals(id) on delete cascade,

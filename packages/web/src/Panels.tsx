@@ -135,6 +135,37 @@ export function PlanDialog({ open, onClose, onSubmit }: { open: boolean; onClose
   )
 }
 
+// --- ask about this ----------------------------------------------------------------------------
+
+export function AskDialog({ open, count, onClose, onAsk }: { open: boolean; count: number; onClose: () => void; onAsk: (question: string) => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [question, setQuestion] = useState('')
+  useEffect(() => {
+    const dialog = ref.current
+    if (open && dialog && !dialog.open) dialog.showModal()
+    if (!open && dialog?.open) dialog.close()
+  }, [open])
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (!question.trim()) return
+    onAsk(question.trim())
+    setQuestion('')
+  }
+  return (
+    <dialog ref={ref} className="dialog" onCancel={e => (e.preventDefault(), onClose())} aria-labelledby="ask-title">
+      <form onSubmit={submit}>
+        <h2 id="ask-title">Ask about this</h2>
+        <p>{count ? `About the ${count} item${count > 1 ? 's' : ''} you selected.` : 'About the whole board.'} An agent answers, reading the code behind it when the board explains a change, and the answer lands beside them.</p>
+        <textarea className="field" value={question} onChange={e => setQuestion(e.target.value)} autoFocus placeholder="What would break if…? Why did we…?" aria-label="Question" />
+        <div className="dialog-actions">
+          <button type="button" className="btn" data-variant="quiet" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn" data-variant="primary" disabled={!question.trim()}>Ask</button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
 // --- proposals ---------------------------------------------------------------------------------
 
 function describe(item: ProposalItem, board: Board): { what: string; detail?: string } {

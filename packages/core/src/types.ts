@@ -8,7 +8,7 @@ export type Layout = (typeof LAYOUTS)[number]
 
 type Box = { x: number; y: number; w: number; h: number }
 
-export type NoteItem = Box & { kind: 'note'; text: string; color: NoteColor; group?: string }
+export type NoteItem = Box & { kind: 'note'; text: string; color: NoteColor; group?: string; progress?: Progress }
 export type ActionItem = Box & {
   kind: 'action'
   text: string
@@ -16,11 +16,20 @@ export type ActionItem = Box & {
   due?: string
   done?: boolean
   group?: string
+  progress?: Progress
 }
 export type TextItem = { kind: 'text'; x: number; y: number; text: string; size: 'body' | 'large' | 'title'; group?: string }
 export type GroupItem = Box & { kind: 'group'; title: string; color?: NoteColor; step?: number }
 export type ArrowItem = { kind: 'arrow'; from: string; to: string; label?: string }
-/** A result Claude or an agent delivered, usually beside the note it answers. */
+export const CARD_ROLES = ['result', 'answer', 'summary', 'area', 'decision', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study', 'brief'] as const
+export type CardRole = (typeof CARD_ROLES)[number]
+export const DEFENSE_STATUSES = ['defended', 'shaky', 'cant_explain'] as const
+export type DefenseStatus = (typeof DEFENSE_STATUSES)[number]
+
+/**
+ * A card: a result Claude or an agent delivered, or a finding on a "What happened" board.
+ * `evidence` lists the evidence record ids it rests on; a card without any is "inferred".
+ */
 export type CardItem = Box & {
   kind: 'card'
   title: string
@@ -28,7 +37,16 @@ export type CardItem = Box & {
   for?: string
   by: 'claude' | 'agent' | 'you'
   group?: string
+  role?: CardRole
+  evidence?: string[]
+  /** The area of the change this card is about, for Defense mode. */
+  area?: string
+  /** What the latest Defense drill showed about this card's area. */
+  status?: DefenseStatus
 }
+
+/** Work in progress on a note: an agent is on it, finished, or failed. Never an undo step. */
+export type Progress = { state: 'working' | 'done' | 'failed'; detail?: string; at: number }
 export type StrokeItem = { kind: 'stroke'; x: number; y: number; points: number[]; color: string; width: number }
 
 export type ItemData = NoteItem | ActionItem | TextItem | GroupItem | ArrowItem | CardItem | StrokeItem
