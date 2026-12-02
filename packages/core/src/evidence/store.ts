@@ -178,6 +178,38 @@ export class EvidenceStore {
    * Replace what a change covers with freshly collected evidence. Records are shared across
    * changes and updated in place; links whose ends are both known are kept.
    */
+  /** Add records to a change without dropping what it already covers (derived evidence, such as dependents). */
+  addRecords(changeId: string, records: EvidenceRecord[]): number {
+    this.change(changeId)
+    return this.tx(() => {
+      const now = Date.now()
+      let redactions = 0
+      for (const record of records) redactions += this.upsert(record, now)
+      const link = this.db.prepare(`insert or ignore into change_records (change, record) values (?, ?)`)
+      for (const record of records) link.run(changeId, record.id)
+      this.tick()
+      return redactions
+    })
+  }
+
+  /** Store one record, secrets stripped first. Returns how many were stripped. */
+  private upsert(record: EvidenceRecord, now: number): number {
+    const hits: RedactionHit[] = []
+    const title = redact(clean(record.title, EVIDENCE_LIMITS.title))
+    const text = redact(String(record.text ?? '').slice(0, EVIDENCE_LIMITS.text))
+    const meta = redactDeep(record.meta ?? {}, hits)
+    const ref = redactDeep(record.ref, hits)
+    const count = title.hits.length + text.hits.length + hits.length
+    this.db
+      .prepare(
+        `insert into records (id, source, kind, at, ref, title, text, meta, redactions, fetched_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         on conflict (id) do update set source = excluded.source, kind = excluded.kind, at = excluded.at, ref = excluded.ref, title = excluded.title,
+           text = excluded.text, meta = excluded.meta, redactions = excluded.redactions, fetched_at = excluded.fetched_at`
+      )
+      .run(record.id, record.source, record.kind, Math.round(record.at) || 0, JSON.stringify(ref), title.text, text.text, JSON.stringify(meta), count, now)
+    return count
+  }
+
   saveCollected(changeId: string, collected: Collected[]): { records: number; links: number; redactions: number; warnings: string[] } {
     this.change(changeId)
     const records = new Map<string, EvidenceRecord>()
@@ -187,21 +219,7 @@ export class EvidenceStore {
     let redactions = 0
     const now = Date.now()
     return this.tx(() => {
-      const upsert = this.db.prepare(
-        `insert into records (id, source, kind, at, ref, title, text, meta, redactions, fetched_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         on conflict (id) do update set source = excluded.source, kind = excluded.kind, at = excluded.at, ref = excluded.ref, title = excluded.title,
-           text = excluded.text, meta = excluded.meta, redactions = excluded.redactions, fetched_at = excluded.fetched_at`
-      )
-      for (const record of records.values()) {
-        const hits: RedactionHit[] = []
-        const title = redact(clean(record.title, EVIDENCE_LIMITS.title))
-        const text = redact(String(record.text ?? '').slice(0, EVIDENCE_LIMITS.text))
-        const meta = redactDeep(record.meta ?? {}, hits)
-        const ref = redactDeep(record.ref, hits)
-        const count = title.hits.length + text.hits.length + hits.length
-        redactions += count
-        upsert.run(record.id, record.source, record.kind, Math.round(record.at) || 0, JSON.stringify(ref), title.text, text.text, JSON.stringify(meta), count, now)
-      }
+      for (const record of records.values()) redactions += this.upsert(record, now)
       this.db.prepare(`delete from change_records where change = ?`).run(changeId)
       const link = this.db.prepare(`insert or ignore into change_records (change, record) values (?, ?)`)
       for (const id of records.keys()) link.run(changeId, id)

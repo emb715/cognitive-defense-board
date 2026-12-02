@@ -1,0 +1,56 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/dist/mcpb-manifest-v0.3.schema.json",
+  "manifest_version": "0.3",
+  "name": "cognitive-defense-board",
+  "display_name": "Cognitive Defense Board",
+  "version": "0.2.0",
+  "description": "Read, plan on and export your Cognitive Defense boards, and explain finished work from its evidence, from a Claude chat.",
+  "long_description": "The board's MCP server, running on this computer. It reads and writes the same data folder as `cdb serve` (~/.cognitive-defense unless you pick another), so boards made in a chat show up on the canvas and the other way round. No tool calls a model on the board's side: the chat does the thinking. Collecting evidence reads Claude Code sessions, pasted transcripts, git and gh, locally and read-only.",
+  "author": {
+    "name": "Cognitive Defense Board"
+  },
+  "license": "UNLICENSED",
+  "keywords": ["whiteboard", "planning", "evidence", "code review"],
+  "server": {
+    "type": "node",
+    "entry_point": "dist/server.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/server.mjs"],
+      "env": {
+        "CDB_HOME": "${user_config.data_folder}"
+      }
+    }
+  },
+  "user_config": {
+    "data_folder": {
+      "type": "directory",
+      "title": "Data folder",
+      "description": "Where the boards live. Keep the default to share them with `cdb serve` and the canvas.",
+      "required": false,
+      "default": "${HOME}/.cognitive-defense"
+    }
+  },
+  "tools": [
+    { "name": "board_list", "description": "List boards: id, name, layout, item counts and proposals waiting for review." },
+    { "name": "board_read", "description": "Read one board: sections, notes, action items, results and connections." },
+    { "name": "board_create", "description": "Start a new board from a plan, as a route, columns or a map." },
+    { "name": "board_propose", "description": "Propose notes, action items, groups and results that wait for you to accept or skip." },
+    { "name": "board_export", "description": "Export a board as Markdown, CSV or a self-contained HTML page." },
+    { "name": "sessions_list", "description": "List the Claude Code sessions stored on this computer." },
+    { "name": "transcript_add", "description": "Keep a pasted chat transcript as evidence, with secrets stripped." },
+    { "name": "change_create", "description": "Describe a piece of finished work: sessions, commits, branch, PRs, dates, transcripts." },
+    { "name": "change_list", "description": "List the changes described so far and how much evidence each has." },
+    { "name": "change_collect", "description": "Collect a change's evidence from sessions, transcripts, git, gh and the plan board." },
+    { "name": "change_timeline", "description": "Read a change's evidence in time order, with citations." },
+    { "name": "whathappened_evidence", "description": "The evidence pack for explaining a change, with citable handles." },
+    { "name": "whathappened_write", "description": "Write the cited \"What happened\" board from the chat's findings." },
+    { "name": "defense_status", "description": "How ready you are to defend a change, area by area." }
+  ],
+  "compatibility": {
+    "platforms": ["darwin", "win32"],
+    "runtimes": {
+      "node": ">=22.13.0"
+    }
+  }
+}

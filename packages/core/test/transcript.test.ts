@@ -106,13 +106,182 @@ describe('transcripts: formats', () => {
     assert.deepEqual(messages.map(m => m.role), ['user', 'assistant'])
   })
 
-  test('anything else is one user message', () => {
+  test('anything else is one message whose speaker is unknown', () => {
     const text = 'Just some notes about the work.\nModel: the new one.'
     const { format, messages } = parseTranscript(text)
     assert.equal(format, 'plain-text')
-    assert.deepEqual(messages, [{ role: 'user', text }])
+    assert.deepEqual(messages, [{ role: 'unknown', text }])
     assert.equal(parseTranscript('{not json').format, 'plain-text')
     assert.deepEqual(parseTranscript('   ').messages, [])
+  })
+})
+
+describe('transcripts: Claude.ai export details', () => {
+  test('text blocks win over a placeholder in text, and text is the fallback', () => {
+    const exported = {
+      name: 'C',
+      chat_messages: [
+        { sender: 'assistant', text: 'This block is not supported on your current device yet.', content: [{ type: 'text', text: 'Real answer.' }] },
+        { sender: 'human', text: 'Only text here', content: [{ type: 'tool_use', name: 'x' }] }
+      ]
+    }
+    const { messages } = parseTranscript(JSON.stringify(exported))
+    assert.deepEqual(messages.map(m => [m.role, m.text]), [
+      ['assistant', 'Real answer.'],
+      ['user', 'Only text here']
+    ])
+  })
+
+  test('attachments are appended as their own paragraphs', () => {
+    const exported = {
+      name: 'C',
+      chat_messages: [{
+        sender: 'human',
+        text: 'See the notes.',
+        attachments: [{ file_name: 'notes.md', extracted_content: 'Ship the store.' }, { file_name: 'empty.txt', extracted_content: '' }]
+      }]
+    }
+    const { messages } = parseTranscript(JSON.stringify(exported))
+    assert.deepEqual(messages, [{ role: 'user', text: 'See the notes.\n\nAttachment notes.md:\nShip the store.', at: undefined }])
+  })
+
+  test('conversations with no messages are skipped entirely', () => {
+    const exported = [
+      { name: '', chat_messages: [] },
+      { name: 'Kept', chat_messages: [{ sender: 'human', text: 'hi' }] },
+      { chat_messages: [] }
+    ]
+    const { messages } = parseTranscript(JSON.stringify(exported))
+    assert.deepEqual(messages.map(m => [m.role, m.text]), [
+      ['system', 'Conversation: Kept'],
+      ['user', 'hi']
+    ])
+  })
+})
+
+/** A synthetic ChatGPT conversation: root -> system -> user -> (edited branch | user edit) -> assistant. */
+function chatGptConversation(title: string, base: number) {
+  const msg = (role: string, parts: unknown[], extra: Record<string, unknown> = {}) => ({
+    author: { role },
+    content: { content_type: 'text', parts },
+    create_time: base,
+    ...extra
+  })
+  return {
+    title,
+    create_time: base,
+    current_node: 'a2',
+    mapping: {
+      root: { id: 'root', parent: null, children: ['sys'], message: null },
+      sys: { id: 'sys', parent: 'root', children: ['ctx'], message: msg('system', ['You are helpful.']) },
+      ctx: { id: 'ctx', parent: 'sys', children: ['u1'], message: msg('user', ['hidden profile'], { metadata: { is_visually_hidden_from_conversation: true } }) },
+      u1: { id: 'u1', parent: 'ctx', children: ['a1'], message: msg('user', ['How do we shard?', { asset_pointer: 'img' }]) },
+      a1: { id: 'a1', parent: 'u1', children: ['u2old', 'u2'], message: { ...msg('assistant', ['By board id.']), create_time: null } },
+      u2old: { id: 'u2old', parent: 'a1', children: ['a2old'], message: msg('user', ['First draft of my question']) },
+      a2old: { id: 'a2old', parent: 'u2old', children: [], message: msg('assistant', ['Answer to the draft']) },
+      u2: { id: 'u2', parent: 'a1', children: ['t1'], message: msg('user', ['Edited question']) },
+      t1: { id: 't1', parent: 'u2', children: ['empty'], message: msg('tool', ['search results']) },
+      empty: { id: 'empty', parent: 't1', children: ['a2'], message: msg('assistant', ['', '  ']) },
+      a2: { id: 'a2', parent: 'empty', children: [], message: msg('assistant', ['Part one', 'part two']) }
+    }
+  }
+}
+
+describe('transcripts: ChatGPT export', () => {
+  test('follows the current path only, so an edited branch is excluded', () => {
+    const { format, messages } = parseTranscript(JSON.stringify([chatGptConversation('Sharding', 1_700_000_000)]))
+    assert.equal(format, 'chatgpt-export')
+    const at = new Date(1_700_000_000 * 1000).toISOString()
+    assert.deepEqual(messages, [
+      { role: 'user', text: 'How do we shard?', at },
+      { role: 'assistant', text: 'By board id.', at: undefined },
+      { role: 'user', text: 'Edited question', at },
+      { role: 'tool', text: 'search results', at },
+      { role: 'assistant', text: 'Part one\npart two', at }
+    ])
+    const texts = messages.map(m => m.text).join(' ')
+    assert.ok(!texts.includes('First draft'))
+    assert.ok(!texts.includes('Answer to the draft'))
+    assert.ok(!texts.includes('You are helpful'))
+    assert.ok(!texts.includes('hidden profile'))
+  })
+
+  test('a single conversation object works too', () => {
+    const { format, messages } = parseTranscript(JSON.stringify(chatGptConversation('One', 1_700_000_000)))
+    assert.equal(format, 'chatgpt-export')
+    assert.equal(messages[0]!.role, 'user')
+    assert.ok(!messages.some(m => m.role === 'system'))
+  })
+
+  test('several conversations are kept in order, each named by its title', () => {
+    const { messages } = parseTranscript(JSON.stringify([chatGptConversation('First', 1_700_000_000), chatGptConversation('Second', 1_700_100_000)]))
+    const heads = messages.filter(m => m.role === 'system')
+    assert.deepEqual(heads.map(m => m.text), ['Conversation: First', 'Conversation: Second'])
+    assert.equal(heads[1]!.at, new Date(1_700_100_000 * 1000).toISOString())
+    assert.equal(messages.length, 12)
+    assert.equal(messages.indexOf(heads[1]!), 6)
+  })
+})
+
+describe('transcripts: web and terminal copies', () => {
+  test('"You said:" / "ChatGPT said:" / "Claude said:" headers start messages', () => {
+    const text = [
+      'You said:',
+      'How do we shard?',
+      'ChatGPT said: By board id.',
+      'It scales.',
+      'User said: and Claude?',
+      'Claude said:',
+      'Same answer.'
+    ].join('\n')
+    const { messages } = parseTranscript(text)
+    assert.deepEqual(messages, [
+      { role: 'user', text: 'How do we shard?' },
+      { role: 'assistant', text: 'By board id.\nIt scales.' },
+      { role: 'user', text: 'and Claude?' },
+      { role: 'assistant', text: 'Same answer.' }
+    ])
+  })
+
+  test('a Claude Code terminal paste: prompts, replies, tool output, no UI chrome', () => {
+    const text = [
+      '╭───────────────────────────────────────╮',
+      '│ ✻ Welcome to Claude Code!             │',
+      '│                                       │',
+      '│   cwd: /work/board                    │',
+      '╰───────────────────────────────────────╯',
+      '✻ Welcome to Claude Code',
+      '',
+      '> Refactor the store',
+      '  and keep the API',
+      '',
+      '⏺ I will read it first.',
+      '',
+      '⏺ Read(src/store.ts)',
+      '  ⎿  Read 120 lines',
+      '     second line',
+      '  ⎿   ',
+      '',
+      '⏺ Done. The store now:',
+      '  - keeps the API',
+      '    - nested',
+      '',
+      '> thanks'
+    ].join('\n')
+    const { format, messages } = parseTranscript(text)
+    assert.equal(format, 'claude-code-terminal')
+    assert.deepEqual(messages, [
+      { role: 'user', text: 'Refactor the store\nand keep the API' },
+      { role: 'assistant', text: 'I will read it first.' },
+      { role: 'assistant', text: 'Read(src/store.ts)' },
+      { role: 'tool', text: 'Read 120 lines\nsecond line' },
+      { role: 'assistant', text: 'Done. The store now:\n- keeps the API\n  - nested' },
+      { role: 'user', text: 'thanks' }
+    ])
+  })
+
+  test('a Markdown quote without replies is not a terminal paste', () => {
+    assert.equal(parseTranscript('> a quote\nmore prose').format, 'plain-text')
   })
 })
 
@@ -148,8 +317,17 @@ describe('transcripts: adapter', () => {
     const huge = 'x'.repeat(EVIDENCE_LIMITS.transcriptChars + 10)
     const result = await transcriptAdapter.collect([{ id: 't4', text: huge, importedAt: 0 }])
     assert.equal(result.records.length, 1)
-    assert.equal(result.warnings.length, 1)
+    assert.equal(result.warnings.length, 2)
     assert.match(result.warnings[0]!, /only the first/)
+    assert.match(result.warnings[1]!, /Could not tell who said what/)
+  })
+
+  test('unlabelled text is kept but marked as not attributed', async () => {
+    const { records, warnings } = await transcriptAdapter.collect([{ id: 't6', name: 'Web copy', text: 'What is the plan?\nShip the store first.', importedAt: 0 }])
+    assert.equal(records.length, 1)
+    assert.deepEqual(records[0]!.meta, { role: 'unknown', format: 'plain-text', transcript: 'Web copy', speaker: 'unknown' })
+    assert.notEqual(records[0]!.meta.role, 'user')
+    assert.deepEqual(warnings, ['Could not tell who said what in Web copy; its text is kept but not attributed'])
   })
 
   test('an empty transcript warns', async () => {

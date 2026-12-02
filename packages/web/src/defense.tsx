@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type CitationInfo, type DefenseState, type DrillView, type Grade } from './api.ts'
 
-const KIND = { why_not: 'Why this, not that', what_breaks: 'What breaks', data_flow: 'Data flow', why_touched: 'Why touched', risk: 'Risk' } as const
+const KIND = {
+  how_it_works: 'How does it work?',
+  why_not: 'Why X and not Y?',
+  hostile: 'What if this actor is hostile?',
+  data_structure: 'What data structure, and why?',
+  where_fails: 'Where does it fail?',
+  what_breaks: 'Where does it fail?',
+  data_flow: 'How does it work?',
+  why_touched: 'Why is this touched?',
+  risk: 'Where does it fail?'
+} as const
 const STATUS = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain", unasked: 'Not asked yet' } as const
 
 /**
@@ -29,6 +39,8 @@ export function DefensePanel({
   const [answer, setAnswer] = useState('')
   const [grading, setGrading] = useState<AbortController | null>(null)
   const [grade, setGrade] = useState<{ grade: Grade; expected?: string } | null>(null)
+  /** The follow-up a tough reviewer asked, while it is being answered. */
+  const [followUp, setFollowUp] = useState<string | null>(null)
   const [count, setCount] = useState(6)
   const box = useRef<HTMLTextAreaElement>(null)
 
@@ -70,8 +82,9 @@ export function DefensePanel({
     const abort = new AbortController()
     setGrading(abort)
     try {
-      const result = await api.answer(drill.id, question.id, answer, abort.signal)
+      const result = await api.answer(drill.id, question.id, answer, abort.signal, followUp ?? undefined)
       setDrill(result.drill)
+      setFollowUp(null)
       setGrade({ grade: result.grade, expected: result.question.expected })
     } catch (e) {
       if (!abort.signal.aborted) onError(e instanceof Error ? e.message : String(e))
@@ -80,8 +93,17 @@ export function DefensePanel({
     }
   }
 
+  /** Answer the reviewer's follow-up: graded as another try at the same question. */
+  const takeFollowUp = (text: string) => {
+    setFollowUp(text)
+    setGrade(null)
+    setAnswer('')
+    window.setTimeout(() => box.current?.focus(), 50)
+  }
+
   const next = () => {
     setGrade(null)
+    setFollowUp(null)
     setAnswer('')
     setIndex(i => i + 1)
     window.setTimeout(() => box.current?.focus(), 50)
@@ -114,6 +136,7 @@ export function DefensePanel({
           <div className="question">
             <span className="chip">{KIND[question.kind]} · {question.area}</span>
             <div className="question-prompt">{question.prompt}</div>
+            {followUp && !grade && <div className="question-prompt" style={{ color: 'var(--accent)' }}>Follow-up: {followUp}</div>}
             {!grade ? (
               <>
                 <textarea
@@ -140,7 +163,14 @@ export function DefensePanel({
                 </div>
               </>
             ) : (
-              <GradeView grade={grade.grade} expected={grade.expected} citations={citations} onOpenCitation={onOpenCitation} />
+              <>
+                <GradeView grade={grade.grade} expected={grade.expected} citations={citations} onOpenCitation={onOpenCitation} />
+                {grade.grade.followUp && (
+                  <button className="btn" onClick={() => takeFollowUp(grade.grade.followUp!)} title="A tougher question on the same point; graded as another try">
+                    Answer the follow-up
+                  </button>
+                )}
+              </>
             )}
           </div>
         )}
@@ -161,13 +191,24 @@ export function DefensePanel({
         <span className="meter-value">{state.readiness}%</span>
         <div className="meter-bar"><div className="meter-fill" style={{ width: `${state.readiness}%` }} /></div>
       </div>
-      <p className="panel-note">A tough reviewer asks about this change: why this and not that, what breaks, how data flows, why a file is touched. Each answer is one model call, graded against the evidence.</p>
+      <p className="panel-note">The whiteboard test: how it works, why X and not Y, what if an actor is hostile, what data structure and why, where it fails. Answers are graded for reasons, not recall, one model call each.</p>
       <div className="proposal-actions" style={{ alignItems: 'center' }}>
         <select className="field" style={{ width: 'auto' }} value={count} onChange={e => setCount(Number(e.target.value))} aria-label="How many questions">
           {[3, 6, 10].map(n => <option key={n} value={n}>{n} questions</option>)}
         </select>
         <button className="btn" data-variant="primary" onClick={() => void start()}>Start a drill</button>
       </div>
+      {state.questions.length > 0 && (
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-1)' }} aria-label="The whiteboard test">
+          <h2>The whiteboard test</h2>
+          {state.questions.map(q => (
+            <div key={q.kind} style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--s-2)', fontSize: 'var(--text-sm)', opacity: q.available ? 1 : 0.55 }} title={q.available ? undefined : 'The board has nothing to ask this from yet'}>
+              <span>{q.ask}</span>
+              <span className="status-word" data-status={q.status}>{q.available ? STATUS[q.status] : 'Not on the board'}</span>
+            </div>
+          ))}
+        </section>
+      )}
       {state.standings.length > 0 && (
         <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-1)' }}>
           <h2>Areas</h2>
@@ -184,8 +225,18 @@ export function DefensePanel({
         <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-1)' }}>
           <h2>History</h2>
           {state.drills.map(d => (
-            <div key={d.id} className="proposal-why">
-              {new Date(d.startedAt).toLocaleString()} · {d.answered}/{d.questions} answered{d.readiness !== null ? ` · ${d.readiness}%` : ' · not finished'}
+            <div key={d.id} className="proposal-why" style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)' }}>
+              <span style={{ flex: 1 }}>
+                {new Date(d.startedAt).toLocaleString()} · {d.answered}/{d.questions} answered{d.readiness !== null ? ` · ${d.readiness}%` : ' · not finished'}
+              </span>
+              <button
+                className="btn"
+                data-size="sm"
+                data-variant="quiet"
+                onClick={() => window.confirm('Delete this drill and its answers? Readiness is worked out again without it.') && void api.deleteDrill(d.id).then(load, e => onError(e.message))}
+              >
+                Delete
+              </button>
             </div>
           ))}
         </section>
@@ -212,6 +263,12 @@ function GradeView({ grade, expected, citations, onOpenCitation }: { grade: Grad
       {list('You covered', grade.covered)}
       {list('You missed', grade.missed)}
       {list('The evidence says otherwise', grade.wrong)}
+      {grade.redFlags?.length ? (
+        <div style={{ color: 'var(--danger)' }}>
+          <strong>Red flag</strong>
+          <ul>{grade.redFlags.map(f => <li key={f}>{f}</li>)}</ul>
+        </div>
+      ) : null}
       {study.length > 0 && (
         <div>
           <strong>Re-read</strong>

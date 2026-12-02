@@ -21,7 +21,16 @@ export type ActionItem = Box & {
 export type TextItem = { kind: 'text'; x: number; y: number; text: string; size: 'body' | 'large' | 'title'; group?: string }
 export type GroupItem = Box & { kind: 'group'; title: string; color?: NoteColor; step?: number }
 export type ArrowItem = { kind: 'arrow'; from: string; to: string; label?: string }
-export const CARD_ROLES = ['result', 'answer', 'summary', 'area', 'decision', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study', 'brief'] as const
+/**
+ * What a card is for. The "What happened" roles follow the whiteboard test's five questions:
+ * how it works (overview), why X and not Y (decision), what if an actor is hostile (boundary),
+ * what data structure and why (data), where it fails (failure, invariant); plus the change map,
+ * system impact, risks, plan vs. actual and timeline.
+ */
+export const CARD_ROLES = [
+  'result', 'answer', 'summary', 'overview', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant',
+  'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study', 'brief'
+] as const
 export type CardRole = (typeof CARD_ROLES)[number]
 export const DEFENSE_STATUSES = ['defended', 'shaky', 'cant_explain'] as const
 export type DefenseStatus = (typeof DEFENSE_STATUSES)[number]

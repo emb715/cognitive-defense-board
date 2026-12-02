@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { describe, test } from 'node:test'
 import { workspaceFor, type Deps } from '../src/agents/ops.ts'
-import { pickFiles, snapshotAt, SNAPSHOT_LIMITS } from '../src/agents/snapshot.ts'
+import { pickFiles, pruneSnapshots, snapshotAt, SNAPSHOT_LIMITS } from '../src/agents/snapshot.ts'
 import { EvidenceStore } from '../src/evidence/store.ts'
 import { freshStore } from './helpers.ts'
 
@@ -100,5 +100,83 @@ describe('snapshots of the code at the end of a change', () => {
     assert.equal(readFileSync(join(ws.cwd!, 'server/src/quests.rs'), 'utf8'), 'fn global_quest_date() {}\n')
     const plain = store.createBoard({ name: 'Plan' })
     assert.deepEqual(await workspaceFor(deps, plain.id), { note: 'You can search and read the web.' })
+  })
+})
+
+/** A finished snapshot folder under `home`, its marker `daysOld` days old. */
+function fakeSnapshot(home: string, name: string, daysOld: number): string {
+  const path = join(home, 'snapshots', name)
+  mkdirSync(join(path, 'src'), { recursive: true })
+  writeFileSync(join(path, 'src/a.ts'), 'x')
+  const marker = join(path, '.cdb-snapshot.json')
+  writeFileSync(marker, '{}')
+  const at = new Date(Date.now() - daysOld * 24 * 60 * 60 * 1000)
+  utimesSync(marker, at, at)
+  return path
+}
+
+const left = (home: string) => readdirSync(join(home, 'snapshots')).sort()
+
+describe('pruning old snapshots', () => {
+  test('removes snapshots older than maxAgeDays, by the marker\'s age', () => {
+    const home = mkdtempSync(join(tmpdir(), 'cdb-home-'))
+    fakeSnapshot(home, 'new', 1)
+    fakeSnapshot(home, 'old', 40)
+    fakeSnapshot(home, 'older', 10)
+    const removed = pruneSnapshots(home, { maxAgeDays: 7 })
+    assert.deepEqual(left(home), ['new'])
+    assert.equal(removed.length, 2)
+    fakeSnapshot(home, 'month', 31)
+    pruneSnapshots(home)
+    assert.deepEqual(left(home), ['new'], 'the default keeps 30 days')
+  })
+
+  test('keeps only the newest maxCount, and never keepPaths', () => {
+    const home = mkdtempSync(join(tmpdir(), 'cdb-home-'))
+    for (let i = 0; i < 5; i += 1) fakeSnapshot(home, `s${i}`, i)
+    const pinned = fakeSnapshot(home, 'pinned', 60)
+    pruneSnapshots(home, { maxCount: 2, keepPaths: [pinned] })
+    assert.deepEqual(left(home), ['pinned', 's0', 's1'])
+  })
+
+  test('leaves folders still being built (no marker) alone', () => {
+    const home = mkdtempSync(join(tmpdir(), 'cdb-home-'))
+    mkdirSync(join(home, 'snapshots', 'building'), { recursive: true })
+    fakeSnapshot(home, 'old', 90)
+    pruneSnapshots(home)
+    assert.deepEqual(left(home), ['building'])
+  })
+
+  test('never follows or removes symlinks', () => {
+    const home = mkdtempSync(join(tmpdir(), 'cdb-home-'))
+    const outside = mkdtempSync(join(tmpdir(), 'cdb-outside-'))
+    const target = fakeSnapshot(outside, 'victim', 90)
+    mkdirSync(join(home, 'snapshots'))
+    symlinkSync(target, join(home, 'snapshots', 'link'))
+    const inner = fakeSnapshot(home, 'withlink', 90)
+    symlinkSync(join(outside, 'snapshots'), join(inner, 'src', 'escape'))
+    pruneSnapshots(home, { maxCount: 0 })
+    assert.deepEqual(left(home), ['link'], 'the symlink is skipped, the real folder goes')
+    assert.ok(existsSync(join(target, 'src/a.ts')), 'the link target is untouched')
+    assert.ok(existsSync(join(target, '.cdb-snapshot.json')), 'a symlink inside a removed snapshot is not followed')
+  })
+
+  test('refuses a snapshots folder that leads outside home', () => {
+    const home = mkdtempSync(join(tmpdir(), 'cdb-home-'))
+    const outside = mkdtempSync(join(tmpdir(), 'cdb-outside-'))
+    fakeSnapshot(outside, 'victim', 90)
+    symlinkSync(join(outside, 'snapshots'), join(home, 'snapshots'))
+    assert.deepEqual(pruneSnapshots(home, { maxCount: 0 }), [])
+    assert.deepEqual(readdirSync(join(outside, 'snapshots')), ['victim'])
+    assert.deepEqual(pruneSnapshots(mkdtempSync(join(tmpdir(), 'cdb-empty-'))), [], 'no snapshots folder is fine')
+  })
+
+  test('runs after a build and keeps the snapshot just built', async () => {
+    const { repo, second } = repoBehind()
+    const home = mkdtempSync(join(tmpdir(), 'cdb-home-'))
+    fakeSnapshot(home, 'stale', 45)
+    const snap = (await snapshotAt(repo, second, ['server'], home))!
+    assert.ok(existsSync(join(snap.path, 'server/src/quests.rs')))
+    assert.deepEqual(left(home), [basename(snap.path)])
   })
 })

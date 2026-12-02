@@ -1,16 +1,16 @@
 import type { Job } from '../../core/src/agents/jobs.ts'
-import type { AreaStanding, Grade, Question } from '../../core/src/defense/defense.ts'
+import type { AreaStanding, Grade, Question, QuestionStanding } from '../../core/src/defense/defense.ts'
 import type { Citation } from '../../core/src/evidence/provenance.ts'
 import type { Change as Work, ChangeSummary } from '../../core/src/evidence/store.ts'
 import type { ChangeScope, EvidenceRecord } from '../../core/src/evidence/types.ts'
 import type { Board, Change, Layout, Proposal } from '../../core/src/types.ts'
 
-export type { AreaStanding, ChangeScope, ChangeSummary, Citation, Grade, Job, Question, Work }
+export type { AreaStanding, QuestionStanding, ChangeScope, ChangeSummary, Citation, Grade, Job, Question, Work }
 export type CitationInfo = Citation & { title: string; kind: string; source: string; at: number; text: string; redactions: number }
 export type TimelineRecord = EvidenceRecord & { citation: Citation; redactions: number }
 export type DrillQuestion = Pick<Question, 'id' | 'kind' | 'area' | 'prompt' | 'card'> & Partial<Pick<Question, 'expected' | 'evidence'>>
 export type DrillView = { id: string; change: string; board: string; startedAt: number; finishedAt: number | null; readiness: number | null; questions: DrillQuestion[]; answers: Array<{ question: string; answer: string; grade: Grade; at: number }> }
-export type DefenseState = { standings: AreaStanding[]; readiness: number; drills: Array<{ id: string; startedAt: number; finishedAt: number | null; readiness: number | null; questions: number; answered: number }> }
+export type DefenseState = { standings: AreaStanding[]; questions: QuestionStanding[]; readiness: number; drills: Array<{ id: string; startedAt: number; finishedAt: number | null; readiness: number | null; questions: number; answered: number }> }
 export type SessionSummary = { sessionId: string; title: string; gitBranch?: string; cwd?: string; startedAt: number; endedAt: number; messages: number }
 
 export type History = { canUndo: boolean; canRedo: boolean }
@@ -105,8 +105,9 @@ export const api = {
   defense: (changeId: string) => call<DefenseState>(`/changes/${changeId}/defense`),
   startDrill: (changeId: string, count: number) => post<{ drill: DrillView }>(`/changes/${changeId}/drills`, { count }).then(r => r.drill),
   drill: (id: string) => call<{ drill: DrillView }>(`/drills/${id}`).then(r => r.drill),
-  answer: (drillId: string, question: string, answer: string, signal?: AbortSignal) =>
-    post<{ grade: Grade; question: Question; drill: DrillView }>(`/drills/${drillId}/answers`, { question, answer }, signal),
+  answer: (drillId: string, question: string, answer: string, signal?: AbortSignal, followUp?: string) =>
+    post<{ grade: Grade; question: Question; drill: DrillView }>(`/drills/${drillId}/answers`, { question, answer, followUp }, signal),
+  deleteDrill: (id: string) => call<{ ok: true }>(`/drills/${id}`, { method: 'DELETE' }),
   finishDrill: (drillId: string) => post<{ readiness: number; standings: AreaStanding[]; drill: DrillView }>(`/drills/${drillId}/finish`),
 
   // Agents

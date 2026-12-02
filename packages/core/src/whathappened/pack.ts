@@ -43,6 +43,7 @@ function priority(r: EvidenceRecord): number {
       return /fail|error|cancel/i.test(String(r.meta.conclusion ?? '')) ? 2 : 5
     case 'file_change':
     case 'blame':
+    case 'dependent':
       return 3
     default:
       return 5
@@ -74,7 +75,7 @@ function render(r: EvidenceRecord, handle: string, patchBudget: { left: number }
     case 'blame':
       return `${head} Before: ${r.title}`
     case 'session_message': {
-      const who = r.meta.role === 'user' ? 'Person' : 'Assistant'
+      const who = r.meta.role === 'user' ? 'Person' : r.meta.role === 'unknown' || r.meta.speaker === 'unknown' ? 'Unknown speaker' : r.meta.role === 'tool' ? 'Tool output' : 'Assistant'
       const where = r.ref.kind === 'session' ? `${r.ref.source === 'claude-code' ? 'session' : 'transcript'} ${r.ref.sessionId.slice(0, 8)}` : ''
       return `${head} ${who} (${where}): ${cut(r.text, r.meta.role === 'user' ? BUDGET.prompt : BUDGET.assistant)}`
     }
@@ -84,6 +85,8 @@ function render(r: EvidenceRecord, handle: string, patchBudget: { left: number }
       return `${head} Plan ${r.meta.item ?? 'item'}${r.meta.section ? ` in "${r.meta.section}"` : ''}: ${cut(oneLine(r.text || r.title), BUDGET.plan)}${r.meta.done ? ' (marked done)' : ''}`
     case 'ref':
       return `${head} Ref ${r.title}`
+    case 'dependent':
+      return `${head} Depends on the change: ${r.title}${r.text ? ` — ${r.text}` : ''}`
   }
 }
 

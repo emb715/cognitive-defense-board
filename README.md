@@ -59,15 +59,22 @@ snapshots agents read.
    Secrets and tokens are stripped before anything is stored: known key formats, private keys, JWTs,
    credentials in URLs, `KEY=value` secrets, and long random strings next to words like "token".
    The timeline shows every record, by day and source, each with its citation.
-3. **Explain what happened.** One model call over an evidence pack where every item has a handle.
-   The board shows:
-   - a summary
-   - a **change map**: areas by churn, joined where they changed together, with before and after
-   - **decisions**: what was decided, the alternatives, why, the trade-offs
-   - **invariants and contracts**: what the change relies on, and what breaks if that stops holding
-   - **risks, loose ends and follow-ups**, failing checks included
-   - **plan vs. actual**
-   - a **timeline**
+3. **Explain what happened.** First the board scans a snapshot of the code at the change's last
+   commit for **code outside the change that depends on it**. Then one model call reads an evidence
+   pack where every item has a handle. The board follows the whiteboard test:
+
+   | Question | On the board |
+   |---|---|
+   | How does it work? | **How it works**: the parts and the data flow, drawn as one diagram (cards and labelled arrows) |
+   | Why X and not Y? | **Decisions**: what was decided, the options that lost, why it won, the trade-offs, and whose reason it was. "Red flag: the agent picked it" when only the AI gave one |
+   | What if this actor is hostile? | **Trust boundaries**: who, what they can reach, the check that stops them and where, any gap |
+   | What data structure, and why? | **Data structures**: shape, how it is read and written, what it costs as load grows, why |
+   | Where does it fail? | **Failure modes** (what the user sees, the signal that tells you) beside **invariants** (what breaks if they stop holding) |
+
+   Also: a summary, the **change map** (areas by churn, joined where they changed together), **system
+   impact** (the scanned dependents, cited at file:line, then what they mean), risks and loose ends,
+   **plan vs. actual**, and a **timeline**. **Explain again** rebuilds the same board in one undo step,
+   keeping your own notes and drills.
 
    **Every card cites its evidence**: a commit and file:line (linked to GitHub at that commit), a PR
    or review comment URL, a session id and time, or a plan item. A card with none is labelled
@@ -76,22 +83,29 @@ snapshots agents read.
 ## Defense mode
 
 On a "What happened" board, open **Panel → Defense** and start a drill. Claude plays a tough
-reviewer:
-- "Why X instead of Y?"
-- "What breaks if Z stops holding?"
-- "Walk me through the data flow from A to B."
-- "Why is this file touched?"
-- "What is still risky?"
+reviewer and asks the five questions first, then data flows, why a file is touched, and what is
+still risky.
+
+The bar is **reasons, not recall**: the grader never asks for function names, paths or config
+values. It is told what a confident answer names for each question, and the red flag to catch:
+reading the code aloud, "the agent picked it", "we validate input" (where?), not being able to
+name the structure, "it has tests". Any red flag caps the answer at shaky.
 
 While a drill runs, closed-book mode blurs the board. Each answer is graded against the evidence in
-one model call, and "I don't know" needs none. A grade says what you covered, what you missed, what
-the evidence contradicts, and exactly what to re-read.
+one model call, and "I don't know" needs none. A grade says:
+- what you covered and what you missed
+- what the evidence contradicts
+- any red flag
+- exactly what to re-read
+
+When an answer is shaky, the reviewer asks one sharper follow-up.
 
 Finishing marks each area on the board **defended**, **shaky** or **can't explain**, and adds
 **study cards** for weak areas, each pointing to the commits, lines and comments to re-read. Each
-change keeps a **readiness score**: the average over all its areas, unasked ones counting as zero.
-Drill history is saved, and an unfinished drill picks up where you left it. **Download defense
-brief** gives a one-page Markdown to read before a review.
+change keeps a **readiness score**: the whiteboard test, the average over the five questions the
+board can ask, unasked ones counting as zero. Drill history is saved, drills can be deleted, and an
+unfinished drill picks up where you left it. **Download defense brief** gives a one-page Markdown to
+read before a review.
 
 ## Agents
 
@@ -107,10 +121,18 @@ brief** gives a one-page Markdown to read before a review.
 Limits: 4 minutes and 24 tool calls per agent, and at most 3 at once. Every run has a Stop.
 
 Agents only read. They have Read, Grep, Glob and web search, and nothing that writes, runs commands
-or sends messages. On a board that explains a change, they read a **snapshot of the code at the
-change's last commit**, built from git objects, because your checkout may be on another commit. The
-snapshot holds the folders the change touched, text-sized files only, and your repository is never
-touched. Agent sessions are never saved, so they never show up among the transcripts the board reads.
+or sends messages.
+
+On a board that explains a change, they read a **snapshot of the code at the change's last commit**.
+It's built from git objects because your checkout may be on another commit. The snapshot holds the
+repository's source only: assets, binaries and files over 512 KB are left out, and your repository
+is never touched. Old snapshots are pruned.
+
+A hook checks every tool call. File reads can't leave the snapshot, because board text is untrusted
+and must not steer an agent to `~/.ssh`. Past its call limit, an agent is told to answer with what it
+has rather than losing its work.
+
+Agent sessions are never saved, so they never show up among the transcripts the board reads.
 
 ## Export
 
@@ -140,8 +162,16 @@ Claude Code:
 claude mcp add cognitive-defense-board -- node --no-warnings /Users/ezequielbenitez/projects/emb/whiteboard/packages/core/src/cli.ts mcp
 ```
 
-Claude Desktop (chat): add to `~/Library/Application Support/Claude/claude_desktop_config.json`,
-using a system Node 23.6+ (a one-click `.mcpb` bundle comes later):
+Claude Desktop, one click: build the extension, then double-click
+`packages/mcpb/cognitive-defense-board.mcpb` (or drag it into Claude Desktop, or Settings →
+Extensions → Advanced settings → Install Extension…). It uses Desktop's built-in Node (v24, which has
+SQLite) and the same `~/.cognitive-defense` folder. See [docs/desktop-extension.md](docs/desktop-extension.md).
+
+```bash
+npm run mcpb
+```
+
+Or by hand, with a system Node 23.6+ (don't keep both, or the tools appear twice):
 
 ```json
 {

@@ -8,6 +8,8 @@ import type { Board, CardRole, ItemData, NoteColor } from '../types.ts'
 import { changeMap, episodes, type ChangeMap, type Episode } from './analyze.ts'
 import { normalizeFindings, synthesize, type Findings } from './findings.ts'
 import { buildPack, type EvidencePack } from './pack.ts'
+import { dependentsOf, type ImpactCard } from './dependents.ts'
+import { dataHome } from '../db.ts'
 
 type Placed = ItemData & { id: string }
 type Card = { title: string; body: string; role: CardRole; evidence: string[]; area?: string; key?: string }
@@ -81,20 +83,59 @@ function areaCards(map: ChangeMap, findings: Findings): Card[] {
 
 const KIND_LABEL = { risk: 'Risk', loose_end: 'Loose end', follow_up: 'Follow-up' } as const
 const STATUS_LABEL = { done: 'Done as planned', changed: 'Changed', dropped: 'Dropped', added: 'Added along the way' } as const
+const OWNER_LABEL = {
+  person: 'Reason given by: you',
+  reviewer: 'Reason given by: a reviewer',
+  agent: 'Red flag: the agent picked it. No person gave the reason; make it yours or revisit it.',
+  unclear: 'Whose reason: not recorded'
+} as const
+const orNot = (text: string) => text || 'not recorded'
+
+/** The section titles a build owns, so "Explain again" can replace them and nothing else. */
+export const SECTION_TITLES = [
+  'Summary', 'How it works', 'Change map', 'System impact', 'Decisions', 'Data structures', 'Trust boundaries',
+  'Failure modes', 'Invariants and contracts', 'Risks, loose ends and follow-ups', 'Plan vs. actual', 'Timeline', 'Study cards'
+]
 
 /** Lay a "What happened" board out from the analysis and the findings. Top-left at (0, 0). */
-export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline: Episode[], findings: Findings): Placed[] {
+export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline: Episode[], findings: Findings, dependents: ImpactCard[] = []): Placed[] {
   const out: Placed[] = [{ id: uid('i'), kind: 'text', text: `What happened: ${changeName}`, size: 'title', x: 0, y: -120 }]
   let y = 0
   const place = (s: ReturnType<typeof section>) => {
     out.push(...s.items)
     return s
   }
+  const below = (s: { h: number }) => (y += s.h + GAP * 3)
+  /** Two sections side by side on one row. */
+  const pair = (left: [string, NoteColor, Card[]] | null, right: [string, NoteColor, Card[]] | null) => {
+    let x = 0
+    let h = 0
+    for (const spec of [left, right]) {
+      if (!spec || spec[2].length === 0) continue
+      const s = place(section(spec[0], spec[1], spec[2], 2, x, y))
+      x += s.w + GAP * 3
+      h = Math.max(h, s.h)
+    }
+    if (h) y += h + GAP * 3
+  }
 
-  const summary = place(
-    section('Summary', 'yellow', [{ title: 'In short', body: findings.summary || 'No summary was written.', role: 'summary', evidence: findings.summaryEvidence }], 1, 0, y)
-  )
-  y += summary.h + GAP * 3
+  below(place(section('Summary', 'yellow', [{ title: 'In short', body: findings.summary || 'No summary was written.', role: 'summary', evidence: findings.summaryEvidence }], 1, 0, y)))
+
+  // How does it work? The parts and the data flow, drawn as one diagram.
+  const o = findings.overview
+  if (o.parts.length) {
+    const cards: Card[] = [
+      ...(o.summary ? [{ key: '__overview', title: 'How it works', body: o.summary, role: 'overview' as const, evidence: o.evidence }] : []),
+      ...o.parts.map(p => ({ key: p.name.toLowerCase(), title: p.name, body: `${p.does}${p.area ? `\nArea: ${p.area}` : ''}`, role: 'overview' as const, area: p.area, evidence: p.evidence }))
+    ]
+    const s = place(section('How it works', 'blue', cards, 4, 0, y))
+    for (const f of o.flows) {
+      const from = s.ids.get(f.from.toLowerCase())
+      const to = s.ids.get(f.to.toLowerCase())
+      if (from && to) out.push({ id: uid('i'), kind: 'arrow', from, to, label: f.carries || undefined })
+    }
+    below(s)
+  }
 
   if (map.areas.length) {
     const areas = place(section(`Change map${map.otherFiles ? ` (and ${plural(map.otherFiles, 'file')} elsewhere)` : ''}`, 'blue', areaCards(map, findings), 4, 0, y))
@@ -103,36 +144,45 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
       const to = areas.ids.get(c.to)
       if (from && to) out.push({ id: uid('i'), kind: 'arrow', from, to, label: `changed together ×${c.commits}` })
     }
-    y += areas.h + GAP * 3
+    below(areas)
   }
+
+  // System impact: what the scan found depending on the change (cited at file:line), then the model's reading of it.
+  const impact: Card[] = [
+    ...dependents.map(d => ({ title: `Depends on it: ${d.title}`, body: d.body, role: 'impact' as const, area: d.area, evidence: d.evidence })),
+    ...findings.impact.map(i => ({ title: i.area, body: i.how, role: 'impact' as const, area: i.area, evidence: i.evidence }))
+  ]
+  if (impact.length) below(place(section('System impact', 'peach', impact, 3, 0, y)))
 
   if (findings.decisions.length) {
     const cards: Card[] = findings.decisions.map(d => ({
       title: d.title,
       body: [
         `Decided: ${d.decided}`,
-        `Considered: ${d.alternatives.length ? d.alternatives.join('; ') : 'no alternatives recorded'}`,
-        `Why: ${d.why || 'not recorded'}`,
-        `Trade-offs: ${d.tradeoffs.length ? d.tradeoffs.join('; ') : 'none recorded'}`
+        `Options: ${d.alternatives.length ? d.alternatives.join('; ') : 'no alternatives recorded'}`,
+        `Why it won: ${orNot(d.why)}`,
+        `Trade-offs: ${d.tradeoffs.length ? d.tradeoffs.join('; ') : 'none recorded'}`,
+        OWNER_LABEL[d.owner]
       ].join('\n'),
       role: 'decision',
       area: d.area,
       evidence: d.evidence
     }))
-    y += place(section('Decisions', 'purple', cards, 3, 0, y)).h + GAP * 3
+    below(place(section('Decisions', 'purple', cards, 3, 0, y)))
   }
 
-  const invariants: Card[] = findings.invariants.map(i => ({ title: i.title, body: `Relies on: ${i.reliesOn}\nBreaks if: ${i.breaksIf || 'not recorded'}`, role: 'invariant', area: i.area, evidence: i.evidence }))
+  pair(
+    ['Data structures', 'green', findings.dataStructures.map(d => ({ title: d.name, body: [`Shape: ${d.shape}`, `Read and written: ${orNot(d.readWrite)}`, `As load grows: ${orNot(d.cost)}`, `Why: ${orNot(d.why)}`].join('\n'), role: 'data' as const, area: d.area, evidence: d.evidence }))],
+    ['Trust boundaries', 'pink', findings.boundaries.map(b => ({ title: `If ${b.actor} is hostile`, body: [`Can reach: ${orNot(b.canReach)}`, `Stopped by: ${orNot(b.check)}`, b.gap ? `Gap: ${b.gap}` : ''].filter(Boolean).join('\n'), role: 'boundary' as const, area: b.area, evidence: b.evidence }))]
+  )
+
+  pair(
+    ['Failure modes', 'peach', findings.failures.map(f => ({ title: f.mode.split(/[.;:]/)[0]!.slice(0, 80) || 'Failure', body: [`Fails when: ${f.mode}`, `User sees: ${orNot(f.userSees)}`, `Signal: ${orNot(f.signal)}`].join('\n'), role: 'failure' as const, area: f.area, evidence: f.evidence }))],
+    ['Invariants and contracts', 'green', findings.invariants.map(i => ({ title: i.title, body: `Relies on: ${i.reliesOn}\nBreaks if: ${orNot(i.breaksIf)}`, role: 'invariant' as const, area: i.area, evidence: i.evidence }))]
+  )
+
   const risks: Card[] = findings.risks.map(r => ({ title: `${KIND_LABEL[r.kind]}: ${r.title}`, body: r.detail || r.title, role: r.kind, area: r.area, evidence: r.evidence }))
-  let rowH = 0
-  let x = 0
-  if (invariants.length) {
-    const s = place(section('Invariants and contracts', 'green', invariants, 2, x, y))
-    x += s.w + GAP * 3
-    rowH = s.h
-  }
-  if (risks.length) rowH = Math.max(rowH, place(section('Risks, loose ends and follow-ups', 'pink', risks, 2, x, y)).h)
-  if (rowH) y += rowH + GAP * 3
+  if (risks.length) below(place(section('Risks, loose ends and follow-ups', 'pink', risks, 3, 0, y)))
 
   if (findings.planVsActual.length) {
     const cards: Card[] = findings.planVsActual.map(p => ({
@@ -141,7 +191,7 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
       role: 'plan',
       evidence: p.evidence
     }))
-    y += place(section('Plan vs. actual', 'peach', cards, 3, 0, y)).h + GAP * 3
+    below(place(section('Plan vs. actual', 'peach', cards, 3, 0, y)))
   }
 
   if (timeline.length) {
@@ -173,26 +223,52 @@ export function packFor(evidence: EvidenceStore, changeId: string): { pack: Evid
   return { pack: buildPack(records), areas: map.areas.map(a => a.name), map, records }
 }
 
+const BUILT_ROLES = new Set(['summary', 'overview', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study'])
+
+/** Items a previous build placed: its sections, finding cards, their arrows, and the title. The person's own items stay. */
+export function builtItems(board: Board): string[] {
+  return board.items
+    .filter(
+      i =>
+        (i.kind === 'card' && i.role && BUILT_ROLES.has(i.role)) ||
+        (i.kind === 'group' && SECTION_TITLES.some(t => i.title === t || i.title.startsWith(`${t} (`))) ||
+        (i.kind === 'text' && i.text.startsWith('What happened: '))
+    )
+    .map(i => i.id)
+}
+
 /**
  * Build the "What happened" board for a change: from findings a chat wrote, or by asking the model
- * once. Each build makes a new board and points the change at it; earlier ones stay as they were.
+ * once. The first build makes the board; later builds replace what a build placed, in one undo
+ * step, keeping the person's own notes and the drills that point at the board.
  */
 export async function buildWhatHappened(
-  deps: { boards: BoardStore; evidence: EvidenceStore; runner?: ModelRunner },
+  deps: { boards: BoardStore; evidence: EvidenceStore; runner?: ModelRunner; home?: string },
   changeId: string,
   options: { findings?: unknown; signal?: AbortSignal } = {}
 ): Promise<{ board: Board; findings: Findings; inferred: number; cited: number }> {
   const change = deps.evidence.change(changeId)
   const { pack, areas, map, records } = packFor(deps.evidence, changeId)
   if (records.length === 0) throw new Error('Collect evidence for this change first.')
+  // Best effort: without a repo or a readable last commit, the board simply has no scanned dependents.
+  const dependents = await dependentsOf(deps.evidence, change, records, deps.home ?? dataHome()).catch(() => null)
   let findings: Findings
   if (options.findings !== undefined) findings = normalizeFindings(options.findings, pack, areas)
-  else if (deps.runner) findings = await synthesize(deps.runner, pack, areas, change.name, options.signal)
+  else if (deps.runner) findings = await synthesize(deps.runner, pack, areas, change.name, { dependents: dependents?.prompt || undefined, signal: options.signal })
   else throw new Error('No findings and no model to write them.')
-  const items = layoutWhatHappened(change.name, map, episodes(records), findings)
-  const board = deps.boards.createBoard({ name: `What happened: ${change.name}`, layout: 'free' }, items, 'claude')
-  deps.evidence.updateChange(changeId, { board: board.id })
-  const cards = board.items.filter(i => i.kind === 'card')
+  const items = layoutWhatHappened(change.name, map, episodes(records), findings, dependents?.cards ?? [])
+
+  let board: Board
+  const existing = change.board ? deps.boards.findBoard(change.board) : null
+  if (existing) {
+    const stale = builtItems(existing)
+    deps.boards.apply(existing.id, [...stale.map(id => ({ op: 'del' as const, id })), ...items.map(item => ({ op: 'put' as const, item }))], { actor: 'claude', label: 'Explained again' })
+    board = deps.boards.getBoard(existing.id)
+  } else {
+    board = deps.boards.createBoard({ name: `What happened: ${change.name}`, layout: 'free' }, items, 'claude')
+    deps.evidence.updateChange(changeId, { board: board.id })
+  }
+  const cards = board.items.filter(i => i.kind === 'card' && i.role && BUILT_ROLES.has(i.role))
   const inferred = cards.filter(c => c.kind === 'card' && !c.evidence?.length).length
   return { board, findings, inferred, cited: cards.length - inferred }
 }

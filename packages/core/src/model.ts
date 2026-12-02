@@ -1,20 +1,7 @@
 import { query } from '@anthropic-ai/claude-agent-sdk'
+import { ModelError, type CompleteRequest, type ModelRunner } from './model-io.ts'
 
-export type CompleteRequest = {
-  system: string
-  prompt: string
-  /** Planning calls (layout, grouping, briefs) run with no tools. */
-  role: 'planning'
-  timeoutMs?: number
-  signal?: AbortSignal
-}
-
-/** Everything that reaches a model goes through one of these, and only when the person asks. */
-export interface ModelRunner {
-  complete(request: CompleteRequest): Promise<string>
-}
-
-export class ModelError extends Error {}
+export { extractJson, ModelError, type CompleteRequest, type ModelRunner } from './model-io.ts'
 
 /**
  * A tool-less completion through the Claude Agent SDK, which runs on the person's own Claude Code
@@ -29,6 +16,7 @@ export class AgentSdkRunner implements ModelRunner {
   }
 
   async complete(request: CompleteRequest): Promise<string> {
+    if (request.signal?.aborted) throw new ModelError('the model run was stopped before it started')
     const abort = new AbortController()
     const timer = setTimeout(() => abort.abort(), request.timeoutMs ?? 120_000)
     request.signal?.addEventListener('abort', () => abort.abort(), { once: true })
@@ -59,19 +47,5 @@ export class AgentSdkRunner implements ModelRunner {
     } finally {
       clearTimeout(timer)
     }
-  }
-}
-
-/** The first JSON object in a reply, tolerating a fenced block or a sentence around it. */
-export function extractJson(reply: string): unknown {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(reply)
-  const body = fenced ? fenced[1]! : reply
-  const start = body.indexOf('{')
-  const end = body.lastIndexOf('}')
-  if (start < 0 || end <= start) throw new ModelError('the reply held no JSON object')
-  try {
-    return JSON.parse(body.slice(start, end + 1))
-  } catch {
-    throw new ModelError('the reply held malformed JSON')
   }
 }

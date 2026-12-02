@@ -50,7 +50,15 @@ const SWATCH: Record<NoteColor, string> = {
 
 export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, closedBook, onHand, onAsk, openCitation }: Props) {
   const flow = useReactFlow()
-  const items = view.board.items
+  /**
+   * A note or text just made with N or a double-click lives only here until its first edit commits
+   * text. Then it is written once, so it is one undo step; left empty, nothing was written to undo or redo.
+   */
+  const [draft, setDraft] = useState<Item | null>(null)
+  const items = useMemo(
+    () => (draft && !view.board.items.some(i => i.id === draft.id) ? [...view.board.items, draft] : view.board.items),
+    [view.board.items, draft]
+  )
   const itemMap = useMemo(() => new Map(items.map(item => [item.id, item])), [items])
   const [nodes, setNodes] = useState<ItemNode[]>([])
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set())
@@ -77,6 +85,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
 
   useEffect(() => {
     setEditingId(null)
+    setDraft(null)
     const timer = window.setTimeout(() => void flow.fitView({ padding: 0.15, maxZoom: 1, duration: 0 }), 60)
     return () => window.clearTimeout(timer)
   }, [view.board.id, flow])
@@ -142,6 +151,11 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
       const item = itemMap.get(node.id)
       if (!item || item.kind === 'arrow') continue
       const at = itemPosition(item, node.position)
+      if (item.id === draft?.id) {
+        // Not on the server yet: it moves locally and goes up with its text.
+        setDraft(d => (d?.id === item.id ? ({ ...d, ...at } as Item) : d))
+        continue
+      }
       const fields: Record<string, unknown> = {}
       if (at.x !== item.x || at.y !== item.y) Object.assign(fields, at)
       if (Object.keys(fields).length > 0 && ['note', 'action', 'text', 'card'].includes(item.kind)) {
@@ -152,35 +166,43 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
       if (Object.keys(fields).length > 0) changes.push({ op: 'patch', id: node.id, fields })
     }
     if (changes.length > 0) void apply(changes, { label: 'Moved' })
-  }, [apply, itemMap])
+  }, [apply, itemMap, draft])
 
-  /** The item just created, until its first edit ends. Left empty, its creation is undone. */
-  const fresh = useRef<string | null>(null)
+  /** Write the draft with its first text as one "New note" step; dropped if the text is empty. */
+  const commitDraft = useCallback(
+    async (item: Item, fields: Record<string, unknown>) => {
+      const text = 'text' in fields ? String(fields.text) : ''
+      if (!text.trim()) return setDraft(null)
+      const { z: _z, rev: _rev, ...data } = { ...item, ...fields } as Item
+      await apply([{ op: 'put', item: { ...data, id: item.id } }], { label: item.kind === 'note' ? 'New note' : 'New text' })
+      setDraft(d => (d?.id === item.id ? null : d))
+    },
+    [apply]
+  )
 
   const actions: NodeActions = useMemo(
     () => ({
       editingId,
       startEditing: setEditingId,
       stopEditing: () => {
-        const abandoned = fresh.current !== null && fresh.current === editingId
-        fresh.current = null
         setEditingId(null)
-        if (abandoned) onUndo()
+        if (draft?.id === editingId) setDraft(null)
       },
       commit: (id, fields) => {
-        const abandoned = fresh.current === id && 'text' in fields && !String(fields.text).trim()
-        fresh.current = null
         setEditingId(null)
-        if (abandoned) onUndo()
+        if (draft?.id === id) void commitDraft(draft, fields)
         else void apply([{ op: 'patch', id, fields }], { label: 'Edited' })
       },
-      resize: (id, box) => void apply([{ op: 'patch', id, fields: box }], { label: 'Resized' }),
+      resize: (id, box) => {
+        if (draft?.id === id) setDraft({ ...draft, ...box } as Item)
+        else void apply([{ op: 'patch', id, fields: box }], { label: 'Resized' })
+      },
       citations,
       hand: onHand,
       openCitation,
       busy
     }),
-    [apply, editingId, onUndo, citations, onHand, openCitation, busy]
+    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy]
   )
 
   // --- creating -------------------------------------------------------------------------------
@@ -190,8 +212,9 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
     return flow.screenToFlowPosition({ x: (rect?.left ?? 0) + (rect?.width ?? 800) / 2, y: (rect?.top ?? 0) + (rect?.height ?? 600) / 2 })
   }
 
+  /** Start a draft note or text where asked, or in a clear spot near the centre of the view. */
   const create = useCallback(
-    async (kind: 'note' | 'text', at?: { x: number; y: number }) => {
+    (kind: 'note' | 'text', at?: { x: number; y: number }) => {
       const point = { ...(at ?? centreOfView()) }
       const id = shortId()
       const size = kind === 'note' ? { w: 200, h: 120 } : { w: 160, h: 36 }
@@ -207,21 +230,19 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
           : { id, kind: 'text' as const, text: '', size: 'large' as const, x: Math.round(point.x - 80), y: Math.round(point.y - 18) }
       const groups = nodesRef.current.filter(n => n.type === 'group')
       const group = groupAt({ x: item.x, y: item.y, ...size }, groups)
-      const done = await apply([{ op: 'put', item: group ? { ...item, group } : item }], { label: kind === 'note' ? 'New note' : 'New text' })
-      if (done) {
-        select([id], true)
-        fresh.current = id
-        setEditingId(id)
-      }
+      const z = Math.max(0, ...view.board.items.map(i => i.z)) + 1
+      select([id], true)
+      setDraft({ ...item, ...(group ? { group } : {}), z, rev: 0 } as Item)
+      setEditingId(id)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [apply, color, select]
+    [color, select, view.board.items]
   )
 
   const onDoubleClick = (event: React.MouseEvent) => {
     if (tool !== 'select' && tool !== 'area') return
     if (!(event.target instanceof Element) || !event.target.closest('.react-flow__pane')) return
-    void create('note', flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }))
+    create('note', flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }))
   }
 
   const onConnect = useCallback(
@@ -368,10 +389,10 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
         }
       } else if (key === 'n') {
         event.preventDefault()
-        void create('note')
+        create('note')
       } else if (key === 't') {
         event.preventDefault()
-        void create('text')
+        create('text')
       } else if (key === 'p') {
         setTool(t => (t === 'pen' ? 'select' : 'pen'))
       } else if (key === 'l') {
@@ -493,10 +514,10 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
           </div>
           <div className="bar-divider" />
           <div className="bar-group">
-            <button className="icon-btn" title="New note (N, or double-click)" onClick={() => void create('note')}>
+            <button className="icon-btn" title="New note (N, or double-click)" onClick={() => create('note')}>
               <Icon name="note" />
             </button>
-            <button className="icon-btn" title="Text (T)" onClick={() => void create('text')}>
+            <button className="icon-btn" title="Text (T)" onClick={() => create('text')}>
               <Icon name="text" />
             </button>
           </div>

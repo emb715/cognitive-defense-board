@@ -49,7 +49,7 @@ describe('questions', () => {
     const kinds = qs.map(q => q.kind).sort()
     assert.deepEqual(kinds, ['data_flow', 'risk', 'what_breaks', 'why_not', 'why_touched', 'why_touched'])
     const whyNot = qs.find(q => q.kind === 'why_not')!
-    assert.equal(whyNot.prompt, 'Why "no new tables" instead of "a new wars table"?')
+    assert.equal(whyNot.prompt, 'Why "no new tables" and not "a new wars table"?')
     assert.deepEqual(whyNot.evidence, ['e1'])
     assert.match(qs.find(q => q.kind === 'data_flow')!.prompt, /from server\/quests to server\/npc/)
     assert.match(qs.find(q => q.kind === 'why_touched' && q.area === 'server/quests')!.prompt, /Why is server\/src\/quests\/rules\.rs touched/)
@@ -104,7 +104,7 @@ describe('grading', () => {
 })
 
 describe('drills, standings and the board', () => {
-  const graded = (score: number, extra: Partial<Grade> = {}): Grade => ({ score, verdict: verdictOf(score), covered: [], missed: ['the race on hand-ins'], wrong: [], feedback: '', study: ['e2'], ...extra })
+  const graded = (score: number, extra: Partial<Grade> = {}): Grade => ({ score, verdict: verdictOf(score), covered: [], missed: ['the race on hand-ins'], wrong: [], redFlags: [], feedback: '', study: ['e2'], ...extra })
 
   test('standings use the latest answer per question; unasked areas pull readiness down', () => {
     const { defense, change, board } = setup()
@@ -167,5 +167,72 @@ describe('drills, standings and the board', () => {
     assert.match(brief, /\| server\/quests \| Not asked yet \| 0 \|/)
     assert.match(brief, /\*\*Reuse v0 tables\*\*: no new tables \(\[#1 comment server\/x\.rs:4\]\(https:\/\/github\.com\/o\/r\/pull\/1#discussion_r2\)\)/)
     assert.match(brief, /Risk: CI red _\(inferred\)_/)
+  })
+})
+
+describe('the whiteboard test', () => {
+  function fiveBoard() {
+    const { store } = freshStore()
+    const evidence = new EvidenceStore(store.db)
+    const defense = new DefenseStore(store.db)
+    const change = evidence.createChange('Five', { since: '2026-11-01' })
+    const card = (id: string, extra: Record<string, unknown>) => ({ id, kind: 'card' as const, by: 'claude' as const, x: 0, y: 0, w: 340, h: 200, title: id, body: '', evidence: ['e1'], ...extra })
+    const board = store.createBoard({ name: 'What happened: Five' }, [
+      card('ov', { role: 'overview', title: 'How it works', body: 'The loop sends the date; the host applies it.' }),
+      card('loop', { role: 'overview', title: 'Game loop', body: 'Sends the date', x: 400 }),
+      card('host', { role: 'overview', title: 'Host', body: 'Applies admin inputs', x: 800 }),
+      { id: 'f1', kind: 'arrow' as const, from: 'loop', to: 'host', label: 'GlobalQuestDate' },
+      card('dec', { role: 'decision', title: 'Date as input', area: 'server/host', body: 'Decided: inject the date\nOptions: read a clock\nWhy it won: replays stay deterministic' }),
+      card('bnd', { role: 'boundary', title: 'If a player is hostile', area: 'server/host', body: 'Can reach: hand-ins\nStopped by: quest checks' }),
+      card('dat', { role: 'data', title: 'the event counter', area: 'server/persistence', body: 'Shape: a row per event' }),
+      card('fail', { role: 'failure', title: 'Bosses spawn twice', area: 'server/npc', body: 'Fails when: two hand-ins race' }),
+      card('inv', { role: 'invariant', title: 'Counter only grows', area: 'server/npc', body: 'Relies on: the counter' })
+    ])
+    return { store, evidence, defense, change, board }
+  }
+
+  test('a drill asks the five first, each in the words of the test', () => {
+    const { board } = fiveBoard()
+    const qs = makeQuestions(board, 5)
+    assert.deepEqual(qs.map(q => q.kind), ['how_it_works', 'why_not', 'hostile', 'data_structure', 'where_fails'])
+    assert.match(qs[0]!.prompt, /one diagram/)
+    assert.match(qs[0]!.expected, /Game loop → Host: GlobalQuestDate/)
+    assert.equal(qs[1]!.prompt, 'Why "inject the date" and not "read a clock"?')
+    assert.match(qs[2]!.prompt, /What if a player is hostile\? Where is the trust boundary/)
+    assert.match(qs[3]!.prompt, /What data structure holds the event counter, and why\?/)
+    assert.match(qs[4]!.prompt, /Where does server\/npc fail\? What does the user see/)
+  })
+
+  test('the grader gets the rubric and red flag; a red flag caps the score; follow-ups only when shaky', async () => {
+    const { board } = fiveBoard()
+    const q = makeQuestions(board, 5).find(x => x.kind === 'why_not')!
+    const calls: string[] = []
+    const flagged = await gradeAnswer(runnerReturning({ score: 0.9, red_flags: ['"Claude suggested it"'], follow_up: 'What did reading a clock cost you?' }, calls), q, 'Claude suggested it and it seemed fine to me', [])
+    assert.match(calls[0]!, /A confident answer names: the alternative that lost, and the one reason it lost\./)
+    assert.match(calls[0]!, /Red flag: "the agent picked it"/)
+    assert.equal(flagged.score, 0.5)
+    assert.deepEqual(flagged.redFlags, ['"Claude suggested it"'])
+    assert.equal(flagged.followUp, 'What did reading a clock cost you?')
+    const solid = await gradeAnswer(runnerReturning({ score: 0.9, follow_up: 'anything else?' }), q, 'A clock in the core would make journal replays see different dates', [])
+    assert.equal(solid.followUp, undefined)
+  })
+
+  test('readiness is the whiteboard test: the mean over the five the board can ask', () => {
+    const { defense, change, board } = fiveBoard()
+    const drill = defense.start(change.id, board, 5)
+    const graded = (score: number) => ({ score, verdict: verdictOf(score), covered: [], missed: [], wrong: [], redFlags: [], feedback: '', study: [] })
+    defense.record(drill.id, drill.questions.find(q => q.kind === 'why_not')!.id, 'a reason of mine', graded(1))
+    defense.record(drill.id, drill.questions.find(q => q.kind === 'hostile')!.id, 'the quest checks', graded(0.5))
+    const five = defense.questionStandings(change.id, board)
+    assert.deepEqual(five.map(q => [q.kind, q.status]), [['how_it_works', 'unasked'], ['why_not', 'defended'], ['hostile', 'shaky'], ['data_structure', 'unasked'], ['where_fails', 'unasked']])
+    assert.ok(five.every(q => q.available))
+    assert.equal(DefenseStore.readiness(defense.standings(change.id, board), five), 30)
+  })
+
+  test('a drill can be deleted', () => {
+    const { defense, change, board } = fiveBoard()
+    const drill = defense.start(change.id, board, 2)
+    defense.deleteDrill(drill.id)
+    assert.deepEqual(defense.drills(change.id), [])
   })
 })

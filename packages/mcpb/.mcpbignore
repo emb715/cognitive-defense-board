@@ -1,0 +1,6 @@
+# Only manifest.json and dist/server.mjs belong in the bundle.
+src/
+scripts/
+node_modules/
+package.json
+*.mcpb

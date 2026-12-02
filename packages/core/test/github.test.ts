@@ -33,6 +33,7 @@ const json = (value: unknown): Reply => ({ stdout: JSON.stringify(value) })
 const notFound: Reply = { code: 1, stderr: 'GraphQL: Could not resolve to a PullRequest with the number of 14. (repository.pullRequest)' }
 const viewKey = (n: number, repo = REPO) => `gh pr view ${n} --repo ${repo} --json ${PR_FIELDS}`
 const commentsKey = (n: number) => `gh api --paginate repos/${REPO}/pulls/${n}/comments`
+const reviewsKey = (n: number) => `gh api --paginate repos/${REPO}/pulls/${n}/reviews`
 
 const pr12 = {
   number: 12,
@@ -85,6 +86,16 @@ const reviewComments12 = [
   }
 ]
 
+/** The REST view of pr12's reviews: numeric ids and html_url anchors. */
+const restReview = (id: number, nodeId: string, state: string, submittedAt: string, body = '') => ({
+  id, node_id: nodeId, html_url: `https://github.com/${REPO}/pull/12#pullrequestreview-${id}`, state, body, user: { login: 'bo' }, submitted_at: submittedAt
+})
+const restReviews12 = [
+  restReview(9001, 'PRR_kwDOAAA1', 'CHANGES_REQUESTED', '2026-11-20T11:00:00Z', 'Handle the zero-width case.'),
+  restReview(9002, 'PRR_kwDOAAA2', 'COMMENTED', '2026-11-20T11:01:00Z'),
+  restReview(9003, 'PRR_kwDOAAA3', 'APPROVED', '2026-11-21T11:00:00Z', 'LGTM')
+]
+
 const issue7 = {
   number: 7, title: 'Widgets cannot be resized', body: 'Users want to resize.', url: `https://github.com/${REPO}/issues/7`,
   createdAt: '2026-11-01T08:00:00Z', comments: [{ id: 'IC_1', body: '+1' }, { id: 'IC_2', body: '+1' }]
@@ -103,6 +114,7 @@ function baseTable(): Record<string, Reply> {
     'gh repo view --json nameWithOwner': json({ nameWithOwner: REPO }),
     [viewKey(12)]: json(pr12),
     [commentsKey(12)]: json(reviewComments12),
+    [reviewsKey(12)]: json(restReviews12),
     [viewKey(13)]: json(pr13),
     [commentsKey(13)]: json([]),
     [viewKey(14)]: notFound,
@@ -237,6 +249,11 @@ describe('github adapter: records and links', () => {
     assert.deepEqual(review.meta, { author: 'bo', state: 'CHANGES_REQUESTED' })
     assert.equal(review.text, 'Handle the zero-width case.')
     assert.equal(review.at, Date.parse('2026-11-20T11:00:00Z'))
+    assert.equal((review.ref as { url: string }).url, restReviews12[0]!.html_url, 'cites the review anchor from REST')
+    assert.equal((byId(records, `gh:review:${REPO}#12:PRR_kwDOAAA3`).ref as { url: string }).url, restReviews12[2]!.html_url)
+    assert.ok(links.some(l => l.from === 'gh:review-comment:5002' && l.to === 'gh:review-comment:5001' && l.why === 'answers'))
+    assert.equal(rc.meta.thread, 'gh:review-comment:5001')
+    assert.equal(byId(records, 'gh:review-comment:5002').meta.thread, 'gh:review-comment:5001')
 
     const run1 = byId(records, `gh:check:${REPO}#12:test`)
     assert.equal(run1.title, 'test: SUCCESS')
@@ -317,6 +334,92 @@ describe('github adapter: records and links', () => {
   })
 })
 
+describe('github adapter: review anchors', () => {
+  const reviewUrl = (records: EvidenceRecord[], id: string) => (byId(records, `gh:review:${REPO}#12:${id}`).ref as { url: string }).url
+
+  test('matches REST reviews by node id, whatever their order', async () => {
+    const table = baseTable()
+    table[reviewsKey(12)] = json([...restReviews12].reverse())
+    const { records, warnings } = await githubAdapter.collect(input({ prs: [12] }, { run: fakeRunner(table).run }))
+    assert.deepEqual(warnings, [])
+    assert.equal(reviewUrl(records, 'PRR_kwDOAAA1'), restReviews12[0]!.html_url)
+    assert.equal(reviewUrl(records, 'PRR_kwDOAAA3'), restReviews12[2]!.html_url)
+  })
+
+  test('falls back to author and submit time when node ids differ', async () => {
+    const table = baseTable()
+    table[reviewsKey(12)] = json(restReviews12.map(r => ({ ...r, node_id: `other_${r.id}` })))
+    const { records } = await githubAdapter.collect(input({ prs: [12] }, { run: fakeRunner(table).run }))
+    assert.equal(reviewUrl(records, 'PRR_kwDOAAA1'), restReviews12[0]!.html_url)
+    assert.equal(reviewUrl(records, 'PRR_kwDOAAA3'), restReviews12[2]!.html_url)
+  })
+
+  test('builds the anchor from the numeric id when REST gives no html_url', async () => {
+    const table = baseTable()
+    table[reviewsKey(12)] = json(restReviews12.map(({ html_url: _, ...r }) => r))
+    const { records } = await githubAdapter.collect(input({ prs: [12] }, { run: fakeRunner(table).run }))
+    assert.equal(reviewUrl(records, 'PRR_kwDOAAA1'), `${pr12.url}#pullrequestreview-9001`)
+  })
+
+  test('a REST failure warns once for the PR and keeps the PR url, with stable ids', async () => {
+    const table = baseTable()
+    table[reviewsKey(12)] = { code: 1, stderr: 'HTTP 502: Bad Gateway' }
+    const { records, warnings } = await githubAdapter.collect(input({ prs: [12] }, { run: fakeRunner(table).run }))
+    const reviewWarnings = warnings.filter(w => w.includes('PR #12') && w.includes('HTTP 502'))
+    assert.equal(reviewWarnings.length, 1, warnings.join('\n'))
+    assert.equal(warnings.length, 1)
+    assert.equal(reviewUrl(records, 'PRR_kwDOAAA1'), pr12.url)
+    assert.equal(reviewUrl(records, 'PRR_kwDOAAA3'), pr12.url)
+    assert.deepEqual(records.filter(r => r.kind === 'review').map(r => r.id), [`gh:review:${REPO}#12:PRR_kwDOAAA1`, `gh:review:${REPO}#12:PRR_kwDOAAA3`])
+  })
+
+  test('does not ask REST when no review would become a record', async () => {
+    const { run, calls } = fakeRunner(baseTable())
+    await githubAdapter.collect(input({ prs: [13] }, { run }))
+    assert.ok(!calls.some(c => c.join(' ') === reviewsKey(13)))
+  })
+})
+
+describe('github adapter: review comment threads', () => {
+  const rc = (id: number, minute: number, inReplyTo?: number) => ({
+    ...reviewComments12[0]!, id, html_url: `https://github.com/${REPO}/pull/12#discussion_r${id}`,
+    created_at: new Date(Date.UTC(2026, 10, 20, 0, minute)).toISOString(), ...(inReplyTo !== undefined ? { in_reply_to_id: inReplyTo } : {})
+  })
+  const answers = (links: { from: string; to: string; why: string }[], from: number) =>
+    links.filter(l => l.from === `gh:review-comment:${from}` && l.why === 'answers' && l.to.startsWith('gh:review-comment:')).map(l => l.to)
+
+  test('links each reply to its parent and threads a 3-deep chain to its first comment', async () => {
+    const table = baseTable()
+    table[commentsKey(12)] = json([rc(7001, 1), rc(7002, 2, 7001), rc(7003, 3, 7002), rc(7010, 4)])
+    const { records, links } = await githubAdapter.collect(input({ prs: [12] }, { run: fakeRunner(table).run }))
+    assert.deepEqual(answers(links, 7001), [])
+    assert.deepEqual(answers(links, 7002), ['gh:review-comment:7001'])
+    assert.deepEqual(answers(links, 7003), ['gh:review-comment:7002'])
+    for (const id of [7001, 7002, 7003]) assert.equal(byId(records, `gh:review-comment:${id}`).meta.thread, 'gh:review-comment:7001')
+    assert.equal(byId(records, 'gh:review-comment:7010').meta.thread, 'gh:review-comment:7010')
+    assert.equal(byId(records, 'gh:review-comment:7003').meta.inReplyTo, 7002, 'inReplyTo is kept')
+  })
+
+  test('a reply whose parent was capped away has no parent link and starts its own thread', async () => {
+    const table = baseTable()
+    const conversation = Array.from({ length: EVIDENCE_LIMITS.commentsPerPr - 2 }, (_, i) => ({
+      id: `IC_${i}`, url: `https://github.com/${REPO}/pull/12#issuecomment-${i}`, author: { login: 'cy' }, body: `c${i}`,
+      createdAt: new Date(Date.UTC(2026, 10, 20, 1, i)).toISOString()
+    }))
+    table[viewKey(12)] = json({ ...pr12, comments: conversation })
+    // 7100 sorts last and is cut by the cap; 7101 answers it, 7102 answers 7101.
+    table[commentsKey(12)] = json([rc(7100, 60 * 24 * 5), rc(7101, 1, 7100), rc(7102, 2, 7101)])
+    const { records, links, warnings } = await githubAdapter.collect(input({ prs: [12] }, { run: fakeRunner(table).run }))
+    assert.ok(warnings.some(w => w.includes(`kept ${EVIDENCE_LIMITS.commentsPerPr} of`)), warnings.join('\n'))
+    assert.ok(!records.some(r => r.id === 'gh:review-comment:7100'))
+    assert.deepEqual(answers(links, 7101), [])
+    assert.deepEqual(answers(links, 7102), ['gh:review-comment:7101'])
+    assert.equal(byId(records, 'gh:review-comment:7101').meta.thread, 'gh:review-comment:7101')
+    assert.equal(byId(records, 'gh:review-comment:7102').meta.thread, 'gh:review-comment:7101')
+    assert.ok(!links.some(l => l.to === 'gh:review-comment:7100'))
+  })
+})
+
 describe('github adapter: expected problems become warnings', () => {
   test('gh not installed', async () => {
     const enoent = Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' })
@@ -389,6 +492,12 @@ describe('github adapter: read-only', () => {
       assert.ok(!argv.some(a => /^(-f|-F|--field|--raw-field|--input)$/.test(a)), line)
       const allowed = ['auth status', 'repo view', 'pr list', 'pr view', 'issue view', 'api']
       assert.ok(allowed.some(prefix => argv.slice(1).join(' ').startsWith(prefix)), line)
+      if (argv[1] === 'api') {
+        const path = argv.at(-1)!
+        const gets = [/^repos\/[\w.-]+\/[\w.-]+\/commits\/[0-9a-f]+\/pulls$/, /^repos\/[\w.-]+\/[\w.-]+\/pulls\/\d+\/(comments|reviews)$/]
+        assert.ok(gets.some(re => re.test(path)), line)
+        assert.ok(argv.slice(2, -1).every(a => a === '--paginate'), line)
+      }
     }
   })
 })

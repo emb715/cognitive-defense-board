@@ -1,13 +1,13 @@
 import { describeBoard, UNTRUSTED } from '../describe.ts'
 import type { EvidenceStore } from '../evidence/store.ts'
 import { boundsOf, boxOf, freeSpot, GAP } from '../geometry.ts'
-import { extractJson, type ModelRunner } from '../model.ts'
+import { extractJson, type ModelRunner } from '../model-io.ts'
 import { CARD_SIZE, clean, InvalidChange } from '../sanitize.ts'
 import type { BoardStore } from '../store.ts'
 import type { Board, Item } from '../types.ts'
 import { dataHome } from '../db.ts'
 import type { AgentRunner } from './runner.ts'
-import { snapshotAt } from './snapshot.ts'
+import { snapshotAt, topFolders } from './snapshot.ts'
 
 export type Deps = { boards: BoardStore; evidence: EvidenceStore; agents: AgentRunner; model: ModelRunner; home?: string }
 
@@ -28,21 +28,22 @@ export async function workspaceFor(deps: Deps, boardId: string): Promise<{ cwd?:
   const repo = change?.scope.repo
   if (!change || !repo) return { note: 'You can search and read the web.' }
   const commits = deps.evidence.timeline(change.id, { kinds: ['commit'], limit: 2000 }).records
-  const files = deps.evidence.timeline(change.id, { kinds: ['file_change'], limit: 2000 }).records
   const last = [...commits].sort((a, b) => b.at - a.at)[0]
   const sha = last ? String(last.meta.sha ?? '') : ''
-  const dirs = [...new Set(files.map(f => String(f.meta.path ?? '').split('/')[0]!).filter(Boolean))]
-  const snap = sha ? await snapshotAt(repo, sha, dirs, deps.home ?? dataHome()).catch(() => null) : null
+  // The same snapshot the impact scan reads: the whole repo's source at the change's last commit.
+  const snap = sha ? await snapshotAt(repo, sha, await topFolders(repo, sha), deps.home ?? dataHome()).catch(() => null) : null
   if (snap) {
     return {
       cwd: snap.path,
-      note: `You can read the code (Read, Grep, Glob) as it was at commit ${sha.slice(0, 7)}, the end of the change this board explains: the folders it touched (${snap.dirs.join(', ') || 'none'}) and top-level files. Large and binary files are left out. You can also search the web.`
+      note: `You can read the repository's code (Read, Grep, Glob) as it was at commit ${sha.slice(0, 7)}, the end of the change this board explains. Large and binary files are left out. You can also search the web.`
     }
   }
   return { cwd: repo, note: 'You can read the repository (Read, Grep, Glob) as it is checked out now, which may differ from the change this board explains, and search the web.' }
 }
 
 const AGENT_SYSTEM = (workspace: string) => `You are an agent working one item on the person's whiteboard. Do the item and reply with the finished result itself: the draft, the comparison, the answer, with sources. ${workspace} You cannot change files, run commands, send messages or schedule anything; do not try.
+
+Refer to board items by their words, never by their ids (like i_abc123): the person never sees ids.
 
 Reply in this shape:
 HEADLINE: the result in under 12 words
@@ -51,7 +52,11 @@ ${UNTRUSTED}`
 
 function parseResult(text: string): { title: string; body: string } {
   const m = /^\s*HEADLINE:\s*(.+)\n?/i.exec(text)
-  return m ? { title: clean(m[1], 80), body: text.slice(m[0].length).trim() } : { title: clean(text.split('\n')[0], 80) || 'Result', body: text.trim() }
+  const title = (line: string) => {
+    const t = clean(line, 200)
+    return t.length > 80 ? `${t.slice(0, 79).replace(/\s+\S*$/, '')}…` : t
+  }
+  return m ? { title: title(m[1]!), body: text.slice(m[0].length).trim() } : { title: title(text.split('\n')[0] ?? '') || 'Result', body: text.trim() }
 }
 
 /** Mark progress on a note. Never an undo step, never touches anything else. */
@@ -132,7 +137,7 @@ export async function askAbout(deps: Deps, boardId: string, question: string, id
   const records = deps.evidence.records(evidenceIds)
   const { cwd, note: workspace } = await workspaceFor(deps, boardId)
   const result = await deps.agents.run({
-    system: AGENT_SYSTEM(workspace).replace('working one item', 'answering a question about part of'),
+    system: AGENT_SYSTEM(workspace).replace('working one item on', 'answering a question about part of'),
     cwd,
     signal: options.signal,
     prompt: [
@@ -214,6 +219,8 @@ export async function runRoute(deps: Deps, boardId: string, options: { signal?: 
       else failures.push(`${textOf(stop.notes[i]!).slice(0, 60)}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`)
     })
   }
+  // Stopped: no brief, and nothing more lands on the board.
+  if (options.signal?.aborted) return { board: deps.boards.getBoard(boardId), delivered: delivered.length, failures, stopped: true }
   if (delivered.length === 0) return { board: deps.boards.getBoard(boardId), delivered: 0, failures }
   const reply = await deps.model.complete({
     role: 'planning',

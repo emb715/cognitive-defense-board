@@ -190,3 +190,101 @@ describe('building the board', () => {
     await assert.rejects(buildWhatHappened({ boards: store, evidence }, change.id, { findings: {} }), /Collect evidence/)
   })
 })
+
+describe('the five questions on the board', () => {
+  const pack = buildPack(fixture())
+  const h = (id: string) => Object.entries(pack.handles).find(([, v]) => v === id)![0]
+
+  test('findings carry how it works, impact, data, boundaries, failures and whose reason a decision was', () => {
+    const f = normalizeFindings(
+      {
+        summary: 's',
+        overview: { summary: 'loop → host', parts: [{ name: 'Loop', does: 'ticks', evidence: [h('gh:pr:o/r#298')] }, { name: 'Host', does: 'applies', evidence: [] }], flows: [{ from: 'Loop', to: 'Host', carries: 'date', evidence: [] }, { from: 'Loop', to: 'Ghost', carries: 'x', evidence: [] }] },
+        impact: [{ area: 'server/npc', how: 'boss deaths feed the counter', evidence: [] }],
+        decisions: [{ title: 'Reuse tables', decided: 'reuse', alternatives: [], why: 'v0', tradeoffs: [], owner: 'agent', evidence: [h('cc:s1:u2:0')] }, { title: 'X', decided: 'y', owner: 'nonsense' }],
+        data_structures: [{ name: 'counter', shape: 'sum of rows', read_write: 'summed at start', cost: 'O(rows)', why: 'v0 tables', evidence: [] }],
+        boundaries: [{ actor: 'a player', can_reach: 'hand-ins', check: 'quest checks', gap: '', evidence: [] }],
+        failures: [{ mode: 'double spawn', user_sees: 'two bosses', signal: 'broadcast twice', evidence: [] }]
+      },
+      pack,
+      ['server/quests']
+    )
+    assert.deepEqual(f.overview.flows.map(x => `${x.from}->${x.to}`), ['Loop->Host'], 'a flow to an unknown part is dropped')
+    assert.equal(f.decisions[0]!.owner, 'agent')
+    assert.equal(f.decisions[1]!.owner, 'unclear')
+    assert.equal(f.dataStructures[0]!.readWrite, 'summed at start')
+    assert.equal(f.boundaries[0]!.canReach, 'hand-ins')
+    assert.equal(f.failures[0]!.userSees, 'two bosses')
+    assert.equal(f.impact[0]!.area, 'server/npc')
+  })
+
+  test('the board draws them, flags an agent-picked decision, and rebuilding keeps the person\'s notes', async () => {
+    const { store } = freshStore()
+    const evidence = new EvidenceStore(store.db)
+    const change = evidence.createChange('Q', { since: '2026-11-28' })
+    evidence.saveCollected(change.id, [{ records: fixture(), links: [], warnings: [] }])
+    const findings = {
+      summary: 'one',
+      overview: { summary: 'how', parts: [{ name: 'Loop', does: 'ticks', evidence: [] }, { name: 'Host', does: 'applies', evidence: [] }], flows: [{ from: 'Loop', to: 'Host', carries: 'the date', evidence: [] }] },
+      decisions: [{ title: 'Reuse tables', decided: 'reuse', alternatives: ['new table'], why: 'v0', tradeoffs: [], owner: 'agent', evidence: [] }],
+      boundaries: [{ actor: 'a player', can_reach: 'hand-ins', check: 'checks', evidence: [] }],
+      data_structures: [{ name: 'counter', shape: 'rows', read_write: 'sum', cost: 'grows', why: 'v0', evidence: [] }],
+      failures: [{ mode: 'double spawn', user_sees: 'two bosses', signal: 'two broadcasts', evidence: [] }]
+    }
+    const first = await buildWhatHappened({ boards: store, evidence }, change.id, { findings })
+    const titles = (b: typeof first.board) => b.items.filter(i => i.kind === 'group').map(g => (g.kind === 'group' ? g.title : ''))
+    for (const t of ['How it works', 'Decisions', 'Data structures', 'Trust boundaries', 'Failure modes']) assert.ok(titles(first.board).includes(t), t)
+    assert.ok(first.board.items.some(i => i.kind === 'arrow' && i.label === 'the date'))
+    const decision = first.board.items.find(i => i.kind === 'card' && i.role === 'decision')!
+    assert.ok(decision.kind === 'card' && /Red flag: the agent picked it/.test(decision.body))
+
+    store.apply(first.board.id, [{ op: 'put', item: { id: 'mine', kind: 'note', text: 'my own note', color: 'yellow', x: 5000, y: 5000, w: 200, h: 120 } }], { actor: 'you' })
+    const again = await buildWhatHappened({ boards: store, evidence }, change.id, { findings: { ...findings, summary: 'two' } })
+    assert.equal(again.board.id, first.board.id, 'same board')
+    assert.ok(again.board.items.some(i => i.id === 'mine'), 'the person\'s note stays')
+    assert.equal(again.board.items.filter(i => i.kind === 'card' && i.role === 'summary').length, 1, 'the old build is replaced, not added to')
+    assert.ok(again.board.items.some(i => i.kind === 'card' && i.body === 'two'))
+    store.undo(first.board.id)
+    assert.ok(store.getBoard(first.board.id).items.some(i => i.kind === 'card' && i.body === 'one'), 'one undo brings the previous explanation back')
+  })
+})
+
+describe('system impact from the code', () => {
+  test('dependents outside the change become cited impact cards, imports first', async () => {
+    const { execFileSync } = await import('node:child_process')
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { tmpdir } = await import('node:os')
+    const { dependentsOf } = await import('../src/whathappened/dependents.ts')
+    const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } }).toString().trim()
+    const repo = mkdtempSync(join(tmpdir(), 'cdb-dep-'))
+    git(repo, 'init', '-q', '-b', 'main')
+    mkdirSync(join(repo, 'core/quests'), { recursive: true })
+    mkdirSync(join(repo, 'host/server'), { recursive: true })
+    writeFileSync(join(repo, 'core/quests/rules.ts'), 'export function questRules() {\n  return 1\n}\n')
+    writeFileSync(join(repo, 'host/server/handler.ts'), "import { questRules } from '../../core/quests/rules'\nexport const h = () => questRules()\n")
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-q', '-m', 'add rules')
+    const sha = git(repo, 'rev-parse', 'HEAD')
+
+    const { store } = freshStore()
+    const evidence = new EvidenceStore(store.db)
+    const change = evidence.createChange('Rules', { repo, since: '2026-01-01' })
+    const records: EvidenceRecord[] = [
+      { id: `git:commit:${sha}`, source: 'git', kind: 'commit', at: 5, ref: { kind: 'commit', repo, sha }, title: 'add rules', text: '', meta: { sha } },
+      { id: `git:file:${sha}:core/quests/rules.ts`, source: 'git', kind: 'file_change', at: 5, ref: { kind: 'commit', repo, sha, path: 'core/quests/rules.ts', line: 1 }, title: 'A core/quests/rules.ts', text: '', meta: { sha, path: 'core/quests/rules.ts', status: 'A', hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 3 }] } }
+    ]
+    evidence.saveCollected(change.id, [{ records, links: [], warnings: [] }])
+    const home = mkdtempSync(join(tmpdir(), 'cdb-home-'))
+    const result = (await dependentsOf(evidence, evidence.change(change.id), records, home))!
+    const card = result.cards.find(c => c.area === 'host/server')!
+    assert.ok(card, 'the importing area shows up')
+    assert.match(card.body, /by importing a changed file/)
+    assert.match(card.body, /• host\/server\/handler\.ts:1/)
+    const dep = result.records.find(r => r.ref.kind === 'commit' && r.ref.path === 'host/server/handler.ts')!
+    assert.equal(dep.kind, 'dependent')
+    assert.ok(card.evidence.includes(dep.id))
+    assert.ok(evidence.timeline(change.id, { kinds: ['dependent'] }).total >= 1, 'kept as evidence of the change, next to what was collected')
+    assert.equal(evidence.timeline(change.id, { kinds: ['commit'] }).total, 1, 'nothing collected was dropped')
+  })
+})

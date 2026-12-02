@@ -1,5 +1,5 @@
 import { layoutPlan, normalizePlan } from './layout.ts'
-import { extractJson, type ModelRunner } from './model.ts'
+import { extractJson, type ModelRunner } from './model-io.ts'
 import type { BoardStore } from './store.ts'
 import type { Board, Layout, PlanSpec } from './types.ts'
 

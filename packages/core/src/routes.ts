@@ -45,9 +45,11 @@ function defenseState(s: Services, changeId: string) {
   const change = s.evidence.change(changeId)
   const board = change.board ? s.boards.getBoard(change.board) : null
   const standings = board ? s.defense.standings(changeId, board) : []
+  const questions = board ? s.defense.questionStandings(changeId, board) : []
   return {
     standings,
-    readiness: DefenseStore.readiness(standings),
+    questions,
+    readiness: DefenseStore.readiness(standings, questions),
     drills: s.defense.drills(changeId).map(d => ({ id: d.id, startedAt: d.startedAt, finishedAt: d.finishedAt, readiness: d.readiness, questions: d.questions.length, answered: d.answers.length }))
   }
 }
@@ -121,28 +123,39 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
       const change = s.evidence.change(id)
       if (!change.board) throw new InvalidChange('Build the "What happened" board first.')
       const board = s.boards.getBoard(change.board)
-      const body = defenseBrief(change, board, s.defense.standings(id, board), s.defense.drills(id), allRecords(s.evidence, id))
+      const body = defenseBrief(change, board, s.defense.standings(id, board), s.defense.drills(id), allRecords(s.evidence, id), s.defense.questionStandings(id, board))
       return { file: { name: `defense-brief-${slug(change.name)}.md`, type: 'text/markdown; charset=utf-8', body } } satisfies FileReply
     }
   }
 
   if (a === 'drills' && id) {
     if (!b && method === 'GET') return { drill: drillView(s.defense.drill(id)) }
+    if (!b && method === 'DELETE') {
+      const drill = s.defense.drill(id)
+      s.defense.deleteDrill(id)
+      // The board shows where things stand without this drill.
+      const board = s.boards.findBoard(drill.board)
+      if (board) markBoard(s.boards, s.evidence, board, s.defense.standings(drill.change, board), s.defense.drills(drill.change))
+      return { ok: true }
+    }
     if (b === 'answers' && method === 'POST') {
       const drill = s.defense.drill(id)
       const input = await r.body()
-      const question = drill.questions.find(q => q.id === input.question)
-      if (!question) throw new NotFound('no such question in this drill')
+      const asked = drill.questions.find(q => q.id === input.question)
+      if (!asked) throw new NotFound('no such question in this drill')
+      // A follow-up is graded as another attempt at the same question, asked more sharply.
+      const followUp = typeof input.followUp === 'string' ? input.followUp.slice(0, 300) : ''
+      const question = followUp ? { ...asked, prompt: `${asked.prompt}\nFollow-up: ${followUp}` } : asked
       const answer = String(input.answer ?? '')
       const grade = await gradeAnswer(s.model, question, answer, s.evidence.records(question.evidence), r.signal)
       s.defense.record(id, question.id, answer, grade)
-      return { grade, question, drill: drillView(s.defense.drill(id)) }
+      return { grade, question: asked, drill: drillView(s.defense.drill(id)) }
     }
     if (b === 'finish' && method === 'POST') {
       const drill = s.defense.drill(id)
       const board = s.boards.getBoard(drill.board)
       const standings = s.defense.standings(drill.change, board)
-      const readiness = DefenseStore.readiness(standings)
+      const readiness = DefenseStore.readiness(standings, s.defense.questionStandings(drill.change, board))
       s.defense.finish(id, readiness)
       markBoard(s.boards, s.evidence, board, standings, s.defense.drills(drill.change))
       return { readiness, standings, drill: drillView(s.defense.drill(id)) }
@@ -180,6 +193,7 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
       const change = s.evidence.changeForBoard(id)
       const records = change ? allRecords(s.evidence, change.id) : s.evidence.records(board.items.flatMap(i => (i.kind === 'card' ? (i.evidence ?? []) : [])))
       const format = url.searchParams.get('format') ?? 'md'
+      if (!['md', 'csv', 'html'].includes(format)) throw new InvalidChange('export as md, csv or html')
       const name = slug(board.name)
       if (format === 'csv') return { file: { name: `${name}.csv`, type: 'text/csv; charset=utf-8', body: toCsv(board, records) } } satisfies FileReply
       if (format === 'html') return { file: { name: `${name}.html`, type: 'text/html; charset=utf-8', body: toHtml(board, records) } } satisfies FileReply

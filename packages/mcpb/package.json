@@ -1,0 +1,17 @@
+{
+  "name": "@cdb/mcpb",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The board's MCP server packaged as a one-click Claude Desktop extension (.mcpb).",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "validate": "mcpb validate manifest.json",
+    "smoke": "node scripts/smoke.mjs",
+    "pack": "npm run build && mcpb validate manifest.json && mcpb pack . cognitive-defense-board.mcpb"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "^2.1.2",
+    "esbuild": "^0.28.2"
+  }
+}

@@ -240,14 +240,28 @@ export function createMcpServer(source: BoardStore | Services = createServices()
     'whathappened_write',
     {
       title: 'Write the "What happened" board',
-      description: 'Build the "What happened" board for a change from findings you wrote after reading whathappened_evidence: summary, areas, decisions, invariants, risks, plan vs. actual. Every item cites handles (E12) from that pack; an item citing none is shown as inferred. Makes a new board each time.',
+      description: 'Build the "What happened" board for a change from findings you wrote after reading whathappened_evidence. It follows the whiteboard test: how it works (parts and flows), why X and not Y (decisions, options, whose reason), what if an actor is hostile (trust boundaries), what data structure and why, where it fails (failure modes, invariants); plus system impact, risks and plan vs. actual. Every item cites handles (E12) from that pack; an item citing none is shown as inferred. Rebuilding replaces the previous build on the same board.',
       inputSchema: {
         change: z.string(),
         findings: z.object({
           summary: z.string(),
           summary_evidence: z.array(z.string()).optional(),
           areas: z.array(z.object({ name: z.string(), what_changed: z.string(), before: z.string().optional(), after: z.string().optional(), evidence: z.array(z.string()) })).optional(),
-          decisions: z.array(z.object({ title: z.string(), decided: z.string(), alternatives: z.array(z.string()), why: z.string(), tradeoffs: z.array(z.string()), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
+          overview: z
+            .object({
+              summary: z.string(),
+              parts: z.array(z.object({ name: z.string(), does: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })),
+              flows: z.array(z.object({ from: z.string(), to: z.string(), carries: z.string(), evidence: z.array(z.string()) })),
+              evidence: z.array(z.string()).optional()
+            })
+            .optional(),
+          impact: z.array(z.object({ area: z.string(), how: z.string(), evidence: z.array(z.string()) })).optional(),
+          decisions: z
+            .array(z.object({ title: z.string(), decided: z.string(), alternatives: z.array(z.string()), why: z.string(), tradeoffs: z.array(z.string()), owner: z.enum(['person', 'agent', 'reviewer', 'unclear']).optional(), area: z.string().optional(), evidence: z.array(z.string()) }))
+            .optional(),
+          data_structures: z.array(z.object({ name: z.string(), shape: z.string(), read_write: z.string(), cost: z.string(), why: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
+          boundaries: z.array(z.object({ actor: z.string(), can_reach: z.string(), check: z.string(), gap: z.string().optional(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
+          failures: z.array(z.object({ mode: z.string(), user_sees: z.string(), signal: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
           invariants: z.array(z.object({ title: z.string(), relies_on: z.string(), breaks_if: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
           risks: z.array(z.object({ title: z.string(), kind: z.enum(['risk', 'loose_end', 'follow_up']), detail: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
           plan_vs_actual: z.array(z.object({ planned: z.string(), actual: z.string(), status: z.enum(['done', 'changed', 'dropped', 'added']), why: z.string(), evidence: z.array(z.string()) })).optional()
@@ -270,7 +284,8 @@ export function createMcpServer(source: BoardStore | Services = createServices()
         if (!change.board) return { ok: true, readiness: 0, note: 'No "What happened" board yet, so no drills.' }
         const board = store.getBoard(change.board)
         const standings = services.defense.standings(change.id, board)
-        return { ok: true, readiness: DefenseStore.readiness(standings), standings, drills: services.defense.drills(change.id).map(d => ({ started: new Date(d.startedAt).toISOString(), readiness: d.readiness, answered: d.answers.length, of: d.questions.length })) }
+        const questions = services.defense.questionStandings(change.id, board)
+        return { ok: true, readiness: DefenseStore.readiness(standings, questions), whiteboard_test: questions, standings, drills: services.defense.drills(change.id).map(d => ({ started: new Date(d.startedAt).toISOString(), readiness: d.readiness, answered: d.answers.length, of: d.questions.length })) }
       })
   )
 

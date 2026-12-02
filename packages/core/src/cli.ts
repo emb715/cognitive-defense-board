@@ -1,10 +1,6 @@
 #!/usr/bin/env node
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createHttpServer } from './http.ts'
-import { runMcp } from './mcp.ts'
-import { AgentSdkRunner } from './model.ts'
-import { BoardStore } from './store.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const [command, ...args] = process.argv.slice(2)
@@ -15,7 +11,13 @@ const flag = (name: string): string | undefined => {
 }
 
 switch (command) {
+  // Each command loads only its own modules: `cdb mcp` never needs the HTTP server or the model runner.
   case 'serve': {
+    const [{ createHttpServer }, { AgentSdkRunner }, { BoardStore }] = await Promise.all([
+      import('./http.ts'),
+      import('./model.ts'),
+      import('./store.ts')
+    ])
     const port = Number(flag('port') ?? process.env.CDB_PORT ?? 4319)
     process.env.CDB_PORT = String(port)
     const { server } = createHttpServer({
@@ -27,10 +29,12 @@ switch (command) {
     server.listen(port, '127.0.0.1', () => console.log(`Cognitive Defense Board on http://127.0.0.1:${port}`))
     break
   }
-  case 'mcp':
+  case 'mcp': {
     // stdout belongs to the protocol: nothing else may print there.
+    const { runMcp } = await import('./mcp.ts')
     await runMcp()
     break
+  }
   default:
     console.error('usage: cdb serve [--port 4319] [--web <dir>] | cdb mcp')
     process.exit(command ? 1 : 0)

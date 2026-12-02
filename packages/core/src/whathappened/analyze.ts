@@ -101,7 +101,7 @@ const dayKey = (at: number) => new Date(at).toISOString().slice(0, 10)
 
 /** How the work went: one episode per day (per week when the span is long), each saying what happened in it. */
 export function episodes(records: EvidenceRecord[], max = 10): Episode[] {
-  const dated = records.filter(r => r.at > 0 && r.kind !== 'file_change' && r.kind !== 'blame' && r.kind !== 'ref' && r.source !== 'plan-board')
+  const dated = records.filter(r => r.at > 0 && r.kind !== 'file_change' && r.kind !== 'blame' && r.kind !== 'ref' && r.kind !== 'dependent' && r.source !== 'plan-board')
   if (dated.length === 0) return []
   const days = [...new Set(dated.map(r => dayKey(r.at)))].sort()
   const weekly = days.length > max

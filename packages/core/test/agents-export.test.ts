@@ -207,3 +207,39 @@ describe('export', () => {
     assert.match(html, /default-src 'none'/)
   })
 })
+
+describe('agent guard rails', () => {
+  test('file tools stay inside the agent\'s folder', async () => {
+    const { insideFolder } = await import('../src/agents/runner.ts')
+    const { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { tmpdir } = await import('node:os')
+    const root = mkdtempSync(join(tmpdir(), 'cdb-guard-'))
+    mkdirSync(join(root, 'server'))
+    writeFileSync(join(root, 'server/a.rs'), 'fn a() {}')
+    symlinkSync('/etc', join(root, 'escape'))
+    assert.equal(insideFolder('Read', { file_path: join(root, 'server/a.rs') }, root), true)
+    assert.equal(insideFolder('Read', { file_path: 'server/a.rs' }, root), true)
+    assert.equal(insideFolder('Grep', { pattern: 'x' }, root), true, 'no path means the folder itself')
+    assert.equal(insideFolder('Read', { file_path: '/Users/someone/.ssh/id_rsa' }, root), false)
+    assert.equal(insideFolder('Read', { file_path: '../../etc/passwd' }, root), false)
+    assert.equal(insideFolder('Read', { file_path: join(root, 'escape/passwd') }, root), false, 'a symlink out of the folder is outside')
+    assert.equal(insideFolder('Grep', { pattern: 'x', path: '/' }, root), false)
+    assert.equal(insideFolder('Glob', { pattern: '/etc/**' }, root), false)
+    assert.equal(insideFolder('Glob', { pattern: '../**/*.db' }, root), false)
+    assert.equal(insideFolder('Read', { file_path: join(root, 'server/a.rs') }, undefined), false, 'no folder, no file tools')
+    assert.equal(insideFolder('WebSearch', { query: 'x' }, undefined), true)
+  })
+
+  test('a stopped route writes no brief', async () => {
+    let briefs = 0
+    const controller = new AbortController()
+    const { deps, board } = setup(
+      { async run() { controller.abort(); throw new AgentStopped('Stopped: you stopped it.') } },
+      { complete: async () => { briefs += 1; return 'Brief' } }
+    )
+    const result = await runRoute(deps, board.id, { signal: controller.signal })
+    assert.equal(briefs, 0)
+    assert.ok(!result.board.items.some(i => i.kind === 'card' && i.role === 'brief'))
+  })
+})

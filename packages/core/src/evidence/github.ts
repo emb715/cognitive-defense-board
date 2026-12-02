@@ -7,6 +7,10 @@
  *   pr              gh:pr:<owner/name>#<n>
  *   pr_comment      gh:comment:<url or id>  (conversation)  |  gh:review-comment:<id>  (review, with path:line)
  *   review          gh:review:<owner/name>#<n>:<id or index>
+ *
+ * Review comments carry `meta.thread`, the id of their thread's first collected comment, and a reply
+ * links to the comment it answers (`answers`) when that comment was collected too. Review verdicts
+ * cite their `#pullrequestreview-<id>` anchor, read from the REST reviews list.
  *   check           gh:check:<owner/name>#<n>:<name>  (a repeated name gets #2, #3...)
  *   issue           gh:issue:<owner/name>#<n>
  */
@@ -58,6 +62,7 @@ type GhReviewComment = {
   id?: number; html_url?: string; path?: string; line?: number | null; original_line?: number | null
   diff_hunk?: string; body?: string; user?: Login; created_at?: string; commit_id?: string; in_reply_to_id?: number
 }
+type GhRestReview = { id?: number; node_id?: string; html_url?: string; state?: string; user?: Login; submitted_at?: string }
 type GhIssue = { number?: number; title?: string; body?: string | null; url?: string; createdAt?: string; comments?: unknown[] }
 
 /** Per-collect state: the issues already fetched, so two PRs closing one issue fetch it once. */
@@ -196,7 +201,7 @@ async function collectPr(ctx: Ctx, n: number): Promise<void> {
   for (const oid of prRec.meta.commits as string[]) ctx.out.links.push({ from: prRec.id, to: `git:commit:${oid}`, why: 'contains' })
   const children = [
     ...(await commentRecords(ctx, n, pr, prRec)),
-    ...reviewRecords(ctx.repo, n, pr, prRec),
+    ...(await reviewRecords(ctx, n, pr, prRec)),
     ...checkRecords(ctx.repo, n, pr, prRec)
   ]
   for (const rec of children) {
@@ -241,9 +246,37 @@ async function commentRecords(ctx: Ctx, n: number, pr: GhPr, prRec: EvidenceReco
   const conversation = (pr.comments ?? []).map(c => conversationRecord(ctx.repo, n, url, c, prRec.at))
   const review = (await fetchReviewComments(ctx, n)).map(c => reviewCommentRecord(ctx.repo, n, url, c, prRec.at))
   const all = [...conversation, ...review].sort((a, b) => a.at - b.at)
-  if (all.length <= EVIDENCE_LIMITS.commentsPerPr) return all
-  ctx.out.warnings.push(`PR #${n}: kept ${EVIDENCE_LIMITS.commentsPerPr} of ${all.length} comments`)
-  return all.slice(0, EVIDENCE_LIMITS.commentsPerPr)
+  let kept = all
+  if (all.length > EVIDENCE_LIMITS.commentsPerPr) {
+    ctx.out.warnings.push(`PR #${n}: kept ${EVIDENCE_LIMITS.commentsPerPr} of ${all.length} comments`)
+    kept = all.slice(0, EVIDENCE_LIMITS.commentsPerPr)
+  }
+  threadReviewComments(ctx, kept)
+  return kept
+}
+
+/**
+ * Link each review-comment reply to the comment it answers and set `meta.thread` to the first comment
+ * of its thread, following in_reply_to_id through the collected comments only: a reply whose parent
+ * was not collected starts its own thread.
+ */
+function threadReviewComments(ctx: Ctx, records: EvidenceRecord[]): void {
+  const byId = new Map(records.filter(rec => rec.id.startsWith('gh:review-comment:')).map(rec => [rec.id, rec]))
+  const parentOf = (rec: EvidenceRecord): EvidenceRecord | undefined => {
+    const parent = rec.meta.inReplyTo
+    return isPositiveInt(parent) ? byId.get(`gh:review-comment:${parent}`) : undefined
+  }
+  for (const rec of byId.values()) {
+    const parent = parentOf(rec)
+    if (parent && parent !== rec) ctx.out.links.push({ from: rec.id, to: parent.id, why: 'answers' })
+    let root = rec
+    const seen = new Set([rec])
+    for (let up = parentOf(root); up && !seen.has(up); up = parentOf(root)) {
+      seen.add(up)
+      root = up
+    }
+    rec.meta.thread = root.id
+  }
 }
 
 async function fetchReviewComments(ctx: Ctx, n: number): Promise<GhReviewComment[]> {
@@ -294,28 +327,54 @@ function reviewCommentRecord(repo: string, n: number, prUrl: string, c: GhReview
 }
 
 /** Review verdicts; a bare COMMENTED review is only the wrapper of its line comments, so it is skipped. */
-function reviewRecords(repo: string, n: number, pr: GhPr, prRec: EvidenceRecord): EvidenceRecord[] {
+async function reviewRecords(ctx: Ctx, n: number, pr: GhPr, prRec: EvidenceRecord): Promise<EvidenceRecord[]> {
+  const { repo } = ctx
   const prUrl = (prRec.ref as { url: string }).url
-  const records: EvidenceRecord[] = []
-  ;(pr.reviews ?? []).forEach((review, index) => {
+  const verdicts = (pr.reviews ?? []).map((review, index) => ({ review, index })).filter(({ review }) => review.state !== 'COMMENTED' || (review.body ?? '').trim())
+  if (verdicts.length === 0) return []
+  const rest = await fetchRestReviews(ctx, n)
+  const used = new Set<GhRestReview>()
+  return verdicts.map(({ review, index }) => {
     const body = review.body ?? ''
-    if (review.state === 'COMMENTED' && !body.trim()) return
     const author = login(review.author)
     const state = review.state ?? 'REVIEWED'
-    // gh gives GraphQL node ids (PRR_...); only a numeric database id makes a working anchor.
-    const anchor = review.id !== undefined && /^\d+$/.test(String(review.id)) ? `#pullrequestreview-${review.id}` : ''
-    records.push({
+    const match = matchRestReview(review, rest, used)
+    if (match) used.add(match)
+    // gh gives GraphQL node ids (PRR_...); only the numeric database id from REST makes a working anchor.
+    const numeric = isPositiveInt(match?.id) ? match.id : /^\d+$/.test(String(review.id ?? '')) ? review.id : undefined
+    const url = match?.html_url || (numeric !== undefined ? `${prUrl}#pullrequestreview-${numeric}` : prUrl)
+    return {
       id: `gh:review:${repo}#${n}:${review.id ?? index}`,
       source: 'github',
       kind: 'review',
       at: ms(review.submittedAt) ?? prRec.at,
-      ref: { kind: 'github', url: prUrl + anchor, repo, number: n },
+      ref: { kind: 'github', url, repo, number: n },
       title: cap(`${author} ${state} #${n}`, EVIDENCE_LIMITS.title),
       text: cap(body, EVIDENCE_LIMITS.text),
       meta: { author, state }
-    })
+    } satisfies EvidenceRecord
   })
-  return records
+}
+
+/** The PR's reviews from REST, for their numeric ids and html_url; one warning and none on failure. */
+async function fetchRestReviews(ctx: Ctx, n: number): Promise<GhRestReview[]> {
+  const res = await ctx.gh(['api', '--paginate', `repos/${ctx.repo}/pulls/${n}/reviews`])
+  const list = res.code === 0 ? parsePages<GhRestReview>(res.stdout) : undefined
+  if (list) return list.filter(item => item && typeof item === 'object')
+  ctx.out.warnings.push(`PR #${n}: review links could not be read, so reviews cite the PR page: ${firstLine(res.stderr) || 'unreadable output'}`)
+  return []
+}
+
+/** The REST review for a `gh pr view` review: same node id (or numeric id), else same author and submit time. */
+function matchRestReview(review: GhReview, rest: GhRestReview[], used: Set<GhRestReview>): GhRestReview | undefined {
+  const free = rest.filter(item => !used.has(item))
+  const id = review.id !== undefined ? String(review.id) : undefined
+  const byId = id ? free.find(item => item.node_id === id || (item.id !== undefined && String(item.id) === id)) : undefined
+  if (byId) return byId
+  const at = ms(review.submittedAt)
+  if (at === undefined) return undefined
+  const author = login(review.author)
+  return free.find(item => login(item.user) === author && ms(item.submitted_at) === at)
 }
 
 /** One record per status check; CheckRun and StatusContext are read into one shape. */
