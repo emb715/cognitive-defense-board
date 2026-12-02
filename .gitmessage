@@ -1,0 +1,11 @@
+
+
+# type(scope): summary          <- lower case, no full stop, 72 chars at most
+#
+# Why the change, and what a reviewer should know. Wrap at 100.
+#
+# Types:  feat fix docs test refactor perf build ci chore style revert
+# Scopes: core web mcp store adapters whathappened defense agents docs repo (optional)
+# Breaking change: add ! after the type or scope, e.g. refactor(store)!: ...
+# Never add Co-Authored-By trailers or "Generated with Claude Code" footers.
+# Full rules: docs/commits.md

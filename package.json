@@ -2,9 +2,12 @@
   "name": "cognitive-defense-board",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
-    "test": "npm test -w @cdb/core",
+    "prepare": "git config core.hooksPath .githooks && git config commit.template .gitmessage",
+    "test": "node --test scripts/*.test.mjs && npm test -w @cdb/core",
     "typecheck": "tsc -p packages/core && tsc -p packages/web --noEmit",
     "build": "npm run build -w @cdb/web",
     "serve": "node packages/core/src/cli.ts serve",

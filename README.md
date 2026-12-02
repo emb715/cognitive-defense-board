@@ -114,3 +114,6 @@ npm run typecheck
 
 `packages/core`: store, layouts, plan-to-board, MCP server, HTTP server, CLI. `packages/web`: the
 canvas (React + xyflow). Styles follow the layer map at the top of `packages/web/src/styles.css`.
+
+Commits follow Conventional Commits, checked by a hook that `npm install` turns on. See
+[docs/commits.md](docs/commits.md).

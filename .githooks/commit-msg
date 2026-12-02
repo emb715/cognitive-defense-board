@@ -1,0 +1,3 @@
+#!/bin/sh
+# Enforces docs/commits.md. Installed by `npm install` (git config core.hooksPath .githooks).
+exec node "$(git rev-parse --show-toplevel)/.githooks/check-commit-msg.mjs" "$1"
