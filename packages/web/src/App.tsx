@@ -3,22 +3,26 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Change, Layout, Proposal } from '../../core/src/types.ts'
 import { api, watchChanges, type BoardSummary, type BoardView, type ChangeSummary, type CitationInfo, type Job, type Work } from './api.ts'
 import { Canvas } from './Canvas.tsx'
+import { BriefPage } from './brief.tsx'
 import { ChangePage, ChangesList, NewChangeDialog } from './changes.tsx'
 import { DefensePanel } from './defense.tsx'
 import { Icon } from './icons.tsx'
 import { JobStrip } from './jobs.tsx'
 import { AskDialog, BoardMenu, PlanDialog, ProposalsPanel } from './Panels.tsx'
 
-type Route = { kind: 'board'; id: string } | { kind: 'change'; id: string } | { kind: 'changes' } | { kind: 'home' }
+type Route = { kind: 'board'; id: string } | { kind: 'change'; id: string } | { kind: 'brief'; id: string } | { kind: 'changes' } | { kind: 'home' }
 
 function parseRoute(): Route {
+  const brief = /^#\/change\/([A-Za-z0-9_-]+)\/brief/.exec(location.hash)
+  if (brief) return { kind: 'brief', id: brief[1]! }
   const m = /^#\/(board|change)\/([A-Za-z0-9_-]+)/.exec(location.hash)
   if (m) return { kind: m[1] as 'board' | 'change', id: m[2]! }
   if (location.hash.startsWith('#/changes')) return { kind: 'changes' }
   return { kind: 'home' }
 }
 
-const hashOf = (route: Route) => (route.kind === 'board' || route.kind === 'change' ? `#/${route.kind}/${route.id}` : route.kind === 'changes' ? '#/changes' : '')
+const hashOf = (route: Route) =>
+  route.kind === 'board' || route.kind === 'change' ? `#/${route.kind}/${route.id}` : route.kind === 'brief' ? `#/change/${route.id}/brief` : route.kind === 'changes' ? '#/changes' : ''
 
 export function App() {
   const [route, setRoute] = useState<Route>(parseRoute)
@@ -299,6 +303,7 @@ export function App() {
       <main className="workspace">
         {route.kind === 'changes' && <ChangesList changes={changes} onOpen={id => go({ kind: 'change', id })} onNew={() => setChangeOpen(true)} />}
         {route.kind === 'change' && <ChangePage id={route.id} refreshKey={refreshKey} onOpenBoard={id => go({ kind: 'board', id })} onError={fail} />}
+        {route.kind === 'brief' && <BriefPage changeId={route.id} refreshKey={refreshKey} onBack={board => go(board ? { kind: 'board', id: board } : { kind: 'change', id: route.id })} onError={fail} />}
         {route.kind === 'board' && view && (
           <>
             <div style={{ position: 'relative', minWidth: 0, minHeight: 0, display: 'grid' }}>
@@ -330,7 +335,15 @@ export function App() {
                   </div>
                 )}
                 {panel === 'defense' && linked ? (
-                  <DefensePanel changeId={linked.id} refreshKey={refreshKey} citations={citations} onClosedBook={setClosedBook} onError={fail} onOpenCitation={openCitation} />
+                  <DefensePanel
+                    changeId={linked.id}
+                    refreshKey={refreshKey}
+                    citations={citations}
+                    onClosedBook={setClosedBook}
+                    onError={fail}
+                    onOpenCitation={openCitation}
+                    onOpenBrief={() => go({ kind: 'brief', id: linked.id })}
+                  />
                 ) : (
                   <ProposalsPanel
                     board={view.board}

@@ -125,6 +125,14 @@ create table if not exists drill_answers (
   at integer not null
 );
 
+-- What the person re-read while studying a change: evidence records they opened.
+create table if not exists studied (
+  change text not null references changes(id) on delete cascade,
+  record text not null,
+  at integer not null,
+  primary key (change, record)
+);
+
 create table if not exists proposal_items (
   id text primary key,
   proposal text not null references proposals(id) on delete cascade,

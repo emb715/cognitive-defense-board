@@ -104,8 +104,21 @@ Finishing marks each area on the board **defended**, **shaky** or **can't explai
 **study cards** for weak areas, each pointing to the commits, lines and comments to re-read. Each
 change keeps a **readiness score**: the whiteboard test, the average over the five questions the
 board can ask, unasked ones counting as zero. Drill history is saved, drills can be deleted, and an
-unfinished drill picks up where you left it. **Download defense brief** gives a one-page Markdown to
-read before a review.
+unfinished drill picks up where you left it.
+
+**The defense brief** (Panel → Defense → Open the brief, or download it as HTML or Markdown) is one
+visual page to read before a review, and it holds the answers:
+- a readiness ring and a scorecard for the five questions
+- per question, the board's answer, drawn out:
+  - how it works as a diagram of parts and numbered flows
+  - decisions as cards (chose / over / because / cost) with who said what behind them
+  - trust boundaries, data structures and failure modes as tables, gaps in red
+- your latest answer under each, with its grade, what it missed and any red flag
+- system impact and churn as bar charts, risks, the timeline
+- a re-read list that ticks off what you have opened
+
+It runs no scripts and cites everything. While a drill is open it asks before showing the answers.
+The panel's re-read list counts what you have studied.
 
 ## Agents
 

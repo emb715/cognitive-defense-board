@@ -396,6 +396,9 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 .scope-line { display: flex; flex-wrap: wrap; gap: var(--s-1); }
 .warning-list { margin: 0; padding: var(--s-3) var(--s-4); border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); border-radius: var(--r-md); font-size: var(--text-sm); color: var(--ink-2); }
 
+/* A document shown inside the app, in a frame that runs no scripts (the defense brief). */
+.brief-frame { width: 100%; min-height: calc(100vh - 160px); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--paper); }
+
 /* 4. Deltas ---------------------------------------------------------------------------------- */
 /* On a page the job strip sits in the flow, above the content, instead of floating over it. */
 .page .job-strip { position: static; max-width: none; }

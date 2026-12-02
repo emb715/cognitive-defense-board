@@ -1,5 +1,7 @@
 import { askAbout, handToClaude, itemsInArea, runRoute, suggestGroups, type Deps } from './agents/ops.ts'
-import { DefenseStore, defenseBrief, gradeAnswer, markBoard, type Drill } from './defense/defense.ts'
+import { answerKey, markStudied } from './defense/answers.ts'
+import { toBriefHtml, toBriefMarkdown } from './defense/brief.ts'
+import { DefenseStore, gradeAnswer, markBoard, type Drill } from './defense/defense.ts'
 import { listSessions } from './evidence/claude-code.ts'
 import { collectChange } from './evidence/collect.ts'
 import { githubRepoOf } from './evidence/git.ts'
@@ -119,12 +121,22 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
       const count = Math.min(Math.max(Number(input.count ?? 6) || 6, 1), 20)
       return { drill: drillView(s.defense.start(id, s.boards.getBoard(change.board), count)) }
     }
-    if (b === 'brief' && method === 'GET') {
+    if ((b === 'brief' || b === 'answers') && method === 'GET') {
       const change = s.evidence.change(id)
       if (!change.board) throw new InvalidChange('Build the "What happened" board first.')
-      const board = s.boards.getBoard(change.board)
-      const body = defenseBrief(change, board, s.defense.standings(id, board), s.defense.drills(id), allRecords(s.evidence, id), s.defense.questionStandings(id, board))
-      return { file: { name: `defense-brief-${slug(change.name)}.md`, type: 'text/markdown; charset=utf-8', body } } satisfies FileReply
+      const key = answerKey(s.evidence, s.defense, change, s.boards.getBoard(change.board))
+      if (b === 'answers') return { answers: key }
+      const format = url.searchParams.get('format') ?? 'html'
+      if (format !== 'html' && format !== 'md') throw new InvalidChange('a brief is html or md')
+      const name = `defense-brief-${slug(change.name)}.${format}`
+      // `view` shows the page in the app; otherwise it downloads.
+      if (format === 'html' && url.searchParams.get('view')) return { page: toBriefHtml(key) }
+      return { file: { name, type: format === 'html' ? 'text/html; charset=utf-8' : 'text/markdown; charset=utf-8', body: format === 'html' ? toBriefHtml(key) : toBriefMarkdown(key) } } satisfies FileReply
+    }
+    if (b === 'studied' && method === 'POST') {
+      s.evidence.change(id)
+      const input = await r.body()
+      return { marked: markStudied(s.db, id, Array.isArray(input.records) ? input.records.map(String) : []) }
     }
   }
 

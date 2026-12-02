@@ -1,0 +1,457 @@
+import type { AnswerItem, AnswerKey, AnswerSection, Cited, Diagram } from './answers.ts'
+
+/**
+ * The defense brief: one page to read before a review. Where you stand on the whiteboard test,
+ * then each of the five questions with the board's answer drawn out (a diagram, decision cards,
+ * tables), who said what behind each decision, your own latest answer and what it missed, system
+ * impact and churn as charts, and exactly what to re-read. Self-contained HTML, no scripts.
+ */
+
+const esc = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!)
+const STATUS = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain", unasked: 'Not asked yet' } as const
+const day = (at: number) => new Date(at).toISOString().slice(0, 10)
+const pct = (n: number) => `${Math.round(n * 100)}%`
+
+function cites(list: Cited[], inferred: boolean): string {
+  if (inferred) return '<p class="cites"><span class="cite inferred" title="No evidence backs this">inferred</span></p>'
+  if (list.length === 0) return ''
+  return `<p class="cites">${list
+    .slice(0, 8)
+    .map(c => {
+      const mark = c.studied ? ' studied' : ''
+      return c.href?.startsWith('https://')
+        ? `<a class="cite${mark}" href="${esc(c.href)}" rel="noreferrer noopener" title="${esc(c.title)}">${esc(c.label)}</a>`
+        : `<code class="cite${mark}" title="${esc(c.open ?? c.title)}">${esc(c.label)}</code>`
+    })
+    .join('')}${list.length > 8 ? `<span class="cite more">+${list.length - 8}</span>` : ''}</p>`
+}
+
+/** Who said what behind an answer: the person's words, Claude's, or a reviewer's. */
+function quotes(list: Cited[]): string {
+  const said = list.filter(c => c.quote && c.speaker && c.speaker !== 'unknown').slice(0, 3)
+  if (!said.length) return ''
+  return `<div class="quotes">${said
+    .map(c => `<blockquote class="quote ${esc(c.speaker)}"><span class="who">${c.speaker === 'you' ? 'You said' : c.speaker === 'Claude' ? 'Claude said' : 'A reviewer said'}</span>${esc(c.quote)}</blockquote>`)
+    .join('')}</div>`
+}
+
+function yours(item: AnswerItem): string {
+  const l = item.latest
+  if (!l) return item.prompt ? `<details class="yours empty"><summary>Your answer: not asked yet</summary><p class="muted">The drill asks: ${esc(item.prompt)}</p></details>` : ''
+  const g = l.grade
+  const list = (title: string, xs: string[], cls = '') => (xs.length ? `<div class="${cls}"><strong>${title}</strong><ul>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '')
+  return `<details class="yours ${g.verdict}"><summary>Your answer · <span class="status ${g.verdict}">${STATUS[g.verdict]}</span> · ${pct(g.score)}</summary>
+<p class="muted">${esc(item.prompt ?? '')}</p>
+<blockquote class="answer">${esc(l.answer)}</blockquote>
+${g.feedback ? `<p>${esc(g.feedback)}</p>` : ''}
+${list('Red flag', g.redFlags ?? [], 'flag')}${list('Missed', g.missed)}${list('Contradicted by the evidence', g.wrong, 'flag')}${list('Covered', g.covered)}
+</details>`
+}
+
+// --- the five ------------------------------------------------------------------------------------
+
+/** Parts in layers by how data flows (sources on the left), flows as labelled curves. */
+export function diagramSvg(d: Diagram): string {
+  const ids = d.parts.map(p => p.id)
+  const incoming = new Map(ids.map(id => [id, d.flows.filter(f => f.to === id && f.from !== id).length]))
+  const rank = new Map<string, number>()
+  const queue = ids.filter(id => incoming.get(id) === 0)
+  if (queue.length === 0 && ids[0]) queue.push(ids[0])
+  for (const id of queue) rank.set(id, 0)
+  // Longest path from the sources, guarded against cycles by a pass limit.
+  for (let pass = 0; pass < ids.length; pass += 1) {
+    let moved = false
+    for (const f of d.flows) {
+      const r = rank.get(f.from)
+      if (r === undefined) continue
+      if ((rank.get(f.to) ?? -1) < r + 1 && r + 1 < ids.length) {
+        rank.set(f.to, r + 1)
+        moved = true
+      }
+    }
+    if (!moved) break
+  }
+  for (const id of ids) if (!rank.has(id)) rank.set(id, 0)
+  const columns: string[][] = []
+  for (const id of ids) (columns[rank.get(id)!] ??= []).push(id)
+  const W = 200
+  const H = 78
+  const GX = 110
+  const GY = 34
+  const pos = new Map<string, { x: number; y: number }>()
+  const tallest = Math.max(...columns.map(c => c?.length ?? 0))
+  columns.forEach((col, c) => {
+    const offset = ((tallest - col.length) * (H + GY)) / 2
+    col.forEach((id, r) => pos.set(id, { x: 20 + c * (W + GX), y: 20 + offset + r * (H + GY) }))
+  })
+  const width = 40 + columns.length * W + (columns.length - 1) * GX
+  const height = 40 + tallest * H + (tallest - 1) * GY + 30
+  const wrap = (text: string, max: number, lines: number) => {
+    const words = text.split(/\s+/)
+    const out: string[] = []
+    let cur = ''
+    for (const w of words) {
+      if ((cur + ' ' + w).trim().length > max) {
+        out.push(cur)
+        cur = w
+      } else cur = (cur + ' ' + w).trim()
+    }
+    if (cur) out.push(cur)
+    if (out.length > lines) out.splice(lines - 1, out.length, `${out[lines - 1]!.slice(0, max - 1)}…`)
+    return out
+  }
+  const edges = d.flows
+    .map((f, i) => {
+      const a = pos.get(f.from)
+      const b = pos.get(f.to)
+      if (!a || !b) return ''
+      const back = b.x <= a.x
+      const x1 = back ? a.x + W / 2 : a.x + W
+      const y1 = back ? a.y + H : a.y + H / 2
+      const x2 = back ? b.x + W / 2 : b.x
+      const y2 = back ? b.y + H : b.y + H / 2
+      const path = back
+        ? `M${x1} ${y1} C${x1} ${y1 + 60}, ${x2} ${y2 + 60}, ${x2} ${y2 + 6}`
+        : `M${x1} ${y1} C${x1 + GX / 2} ${y1}, ${x2 - GX / 2} ${y2}, ${x2 - 6} ${y2}`
+      // A numbered badge on the curve's middle; the list under the diagram says what each flow carries.
+      const t = 0.5
+      const [cx1, cy1, cx2, cy2] = back ? [x1, y1 + 60, x2, y2 + 60] : [x1 + GX / 2, y1, x2 - GX / 2, y2]
+      const bx = (1 - t) ** 3 * x1 + 3 * (1 - t) ** 2 * t * cx1 + 3 * (1 - t) * t ** 2 * cx2 + t ** 3 * x2
+      const by = (1 - t) ** 3 * y1 + 3 * (1 - t) ** 2 * t * cy1 + 3 * (1 - t) * t ** 2 * cy2 + t ** 3 * y2
+      return `<path class="edge" d="${path}" marker-end="url(#arrow)"/><g class="badge"><title>${i + 1}. ${esc(f.label)}</title><circle cx="${bx}" cy="${by}" r="10"/><text x="${bx}" y="${by + 4}" text-anchor="middle">${i + 1}</text></g>`
+    })
+    .join('')
+  const nodes = d.parts
+    .map(p => {
+      const { x, y } = pos.get(p.id)!
+      const does = wrap(p.does, 30, 2)
+      return `<g class="node"><rect x="${x}" y="${y}" width="${W}" height="${H}" rx="10"/><text x="${x + 12}" y="${y + 24}" class="node-name">${esc(p.name.length > 26 ? `${p.name.slice(0, 25)}…` : p.name)}</text>${does
+        .map((line, i) => `<text x="${x + 12}" y="${y + 44 + i * 16}" class="node-does">${esc(line)}</text>`)
+        .join('')}<title>${esc(p.name)}: ${esc(p.does)}</title></g>`
+    })
+    .join('')
+  return `<svg class="diagram" viewBox="0 0 ${width} ${height}" role="img" aria-label="How it works: ${d.parts.length} parts and ${d.flows.length} flows"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrowhead"/></marker></defs>${edges}${nodes}</svg>`
+}
+
+function sectionHead(s: AnswerSection, n: number): string {
+  return `<header class="q-head"><span class="q-num">${n}</span><h2>${esc(s.ask)}</h2><span class="status ${s.status}">${s.available ? STATUS[s.status] : 'Not on the board'}</span>${s.asked ? `<span class="muted">${pct(s.score)} over ${s.asked} answer${s.asked === 1 ? '' : 's'}</span>` : ''}</header>
+<p class="rubric"><span>A confident answer names</span> ${esc(s.names)}. <span class="flag">Red flag:</span> ${esc(s.redFlag)}.</p>`
+}
+
+function howItWorks(s: AnswerSection, key: AnswerKey): string {
+  const d = key.diagram
+  if (!d) return '<p class="muted">The board has no diagram yet. Explain the change again to draw one.</p>'
+  return `${diagramSvg(d)}
+<ol class="flows">${d.flows
+    .map(f => {
+      const name = (id: string) => esc(d.parts.find(p => p.id === id)?.name ?? '')
+      return `<li><strong>${name(f.from)}</strong> → <strong>${name(f.to)}</strong>${f.label ? `: ${esc(f.label)}` : ''}</li>`
+    })
+    .join('')}</ol>
+${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${cites(d.evidence, d.evidence.length === 0)}${s.items.map(yours).join('')}`
+}
+
+function decisions(s: AnswerSection): string {
+  return `<div class="cards">${s.items
+    .map(i => {
+      const f = i.fields
+      const options = (f.Options ?? f.Considered ?? '').split(';').map(x => x.trim()).filter(x => x && !/no alternatives recorded/i.test(x))
+      const owner =
+        i.owner === 'agent'
+          ? '<p class="owner agent">Red flag: the agent picked it. No person gave this reason; make it yours or revisit it.</p>'
+          : i.owner === 'person'
+            ? '<p class="owner person">Your reason</p>'
+            : i.owner === 'reviewer'
+              ? '<p class="owner person">A reviewer\'s reason</p>'
+              : '<p class="owner unclear">Whose reason: not recorded</p>'
+      return `<article class="card ${i.status ?? ''}"><h3>${esc(i.title)}</h3>
+<dl><dt>Chose</dt><dd>${esc(f.Decided ?? '')}</dd>
+<dt>Over</dt><dd>${options.length ? options.map(o => `<s>${esc(o)}</s>`).join('<br>') : '<span class="muted">no alternatives recorded</span>'}</dd>
+<dt>Because</dt><dd>${esc(f['Why it won'] ?? f.Why ?? 'not recorded')}</dd>
+<dt>Cost</dt><dd>${esc(f['Trade-offs'] ?? 'none recorded')}</dd></dl>
+${owner}${quotes(i.evidence)}${cites(i.evidence, i.inferred)}${yours(i)}</article>`
+    })
+    .join('')}</div>`
+}
+
+function table(items: AnswerItem[], columns: Array<[string, (i: AnswerItem) => string, string?]>): string {
+  return `<table><thead><tr>${columns.map(([h]) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${items
+    .map(i => `<tr class="${i.status ?? ''}">${columns.map(([, get, cls]) => `<td class="${cls ?? ''}">${get(i)}</td>`).join('')}</tr>
+<tr class="detail"><td colspan="${columns.length}">${cites(i.evidence, i.inferred)}${yours(i)}</td></tr>`)
+    .join('')}</tbody></table>`
+}
+
+function section(s: AnswerSection, n: number, key: AnswerKey): string {
+  let body = ''
+  const f = (name: string, alt?: string) => (i: AnswerItem) => esc(i.fields[name] ?? (alt ? i.fields[alt] : '') ?? '') || '<span class="muted">not recorded</span>'
+  if (!s.items.length && s.kind !== 'how_it_works') body = '<p class="muted">Nothing on the board answers this yet. Explain the change again, or add the evidence (sessions, transcripts) that holds the answer.</p>'
+  else if (s.kind === 'how_it_works') body = howItWorks(s, key)
+  else if (s.kind === 'why_not') body = decisions(s)
+  else if (s.kind === 'hostile')
+    body = table(s.items, [
+      ['If this is hostile', i => esc(i.title.replace(/^If\s+/i, '').replace(/\s+is hostile$/i, ''))],
+      ['It can reach', f('Can reach')],
+      ['Stopped by', f('Stopped by')],
+      ['Gap', i => (i.fields.Gap ? `<span class="gap">${esc(i.fields.Gap)}</span>` : '<span class="muted">none found</span>')]
+    ])
+  else if (s.kind === 'data_structure')
+    body = table(s.items, [
+      ['Holds', i => `<strong>${esc(i.title)}</strong>`],
+      ['Shape', f('Shape')],
+      ['Read and written', f('Read and written')],
+      ['As load grows', f('As load grows')],
+      ['Why', f('Why')]
+    ])
+  else if (s.kind === 'where_fails') {
+    const failures = s.items.filter(i => 'Fails when' in i.fields)
+    const invariants = s.items.filter(i => 'Relies on' in i.fields)
+    body = `${failures.length ? table(failures, [['Fails when', f('Fails when')], ['The user sees', f('User sees')], ['The signal', f('Signal')]]) : ''}${
+      invariants.length ? `<h3 class="sub">What it relies on</h3>${table(invariants, [['Invariant', i => `<strong>${esc(i.title)}</strong>`], ['Relies on', f('Relies on')], ['Breaks if', f('Breaks if')]])}` : ''
+    }`
+  }
+  return `<section class="question" id="${s.kind}">${sectionHead(s, n)}${body}</section>`
+}
+
+// --- charts --------------------------------------------------------------------------------------
+
+function bars(rows: Array<{ label: string; value: number; note?: string; parts?: Array<{ value: number; cls: string }> }>, unit: string): string {
+  if (!rows.length) return ''
+  const max = Math.max(...rows.map(r => r.value), 1)
+  const W = 420
+  return `<svg class="bars" viewBox="0 0 760 ${rows.length * 30 + 10}" role="img" aria-label="${esc(unit)} by area">${rows
+    .map((r, i) => {
+      const y = 8 + i * 30
+      let x = 220
+      const segs = (r.parts ?? [{ value: r.value, cls: 'bar' }])
+        .map(p => {
+          const w = Math.max(2, (p.value / max) * W)
+          const rect = `<rect class="${p.cls}" x="${x}" y="${y}" width="${w}" height="18" rx="3"/>`
+          x += w
+          return rect
+        })
+        .join('')
+      return `<text class="bar-label" x="210" y="${y + 13}" text-anchor="end">${esc(r.label.length > 30 ? `${r.label.slice(0, 29)}…` : r.label)}</text>${segs}<text class="bar-value" x="${x + 8}" y="${y + 13}">${esc(r.note ?? String(r.value))}</text>`
+    })
+    .join('')}</svg>`
+}
+
+function impact(key: AnswerKey): string {
+  const scanned = key.impact.filter(i => i.title.startsWith('Depends on it: '))
+  const notes = key.impact.filter(i => !i.title.startsWith('Depends on it: '))
+  if (!scanned.length && !notes.length) return ''
+  const rows = scanned.map(i => {
+    const n = Number(/^(\d+) place/.exec(i.body)?.[1] ?? 0)
+    const viaImport = Number(/\((\d+) by importing/.exec(i.body)?.[1] ?? 0)
+    return { label: i.title.replace(/^Depends on it: /, ''), value: n, note: `${n}${viaImport ? ` · ${viaImport} via imports` : ' · by name only'}`, parts: [{ value: viaImport, cls: 'bar strong' }, { value: n - viaImport, cls: 'bar' }] }
+  })
+  return `<section id="impact"><h2>System impact</h2><p class="muted">Code outside the change that depends on what it touched, found in the code at the change's last commit. Darker: real imports. Lighter: uses found by name only.</p>${bars(rows, 'Dependents')}${notes
+    .map(i => `<div class="note"><strong>${esc(i.title)}</strong><p>${esc(i.body)}</p>${cites(i.evidence, i.inferred)}</div>`)
+    .join('')}</section>`
+}
+
+function churn(key: AnswerKey): string {
+  if (!key.churn.length) return ''
+  return `<section id="churn"><h2>What changed where</h2>${bars(
+    key.churn.map(c => ({ label: c.area, value: c.additions + c.deletions, note: `+${c.additions} −${c.deletions} · ${c.files} file${c.files === 1 ? '' : 's'}`, parts: [{ value: c.additions, cls: 'bar add' }, { value: c.deletions, cls: 'bar del' }] })),
+    'Lines changed'
+  )}</section>`
+}
+
+function timeline(key: AnswerKey): string {
+  if (!key.timeline.length) return ''
+  return `<section id="timeline"><h2>How the work went</h2><ol class="timeline">${key.timeline
+    .map(e => `<li><span class="when">${esc(e.label)}</span>${e.lines.map(l => `<span>${esc(l)}</span>`).join('')}</li>`)
+    .join('')}</ol></section>`
+}
+
+function study(key: AnswerKey): string {
+  const items = key.study.items
+  if (!items.length) return ''
+  return `<section id="study"><h2>Re-read before the review</h2><p class="muted">${key.study.studied} of ${items.length} read. From the areas your answers were weakest in.</p><ul class="checklist">${items
+    .map(c => `<li class="${c.studied ? 'done' : ''}"><span class="box">${c.studied ? '✓' : ''}</span>${c.href?.startsWith('https://') ? `<a href="${esc(c.href)}" rel="noreferrer noopener">${esc(c.label)}</a>` : `<code title="${esc(c.open ?? '')}">${esc(c.label)}</code>`} ${esc(c.title)}</li>`)
+    .join('')}</ul></section>`
+}
+
+function scorecard(key: AnswerKey): string {
+  const defended = key.five.filter(s => s.status === 'defended').length
+  const r = 54
+  const c = 2 * Math.PI * r
+  return `<div class="hero-score"><svg viewBox="0 0 140 140" class="ring" role="img" aria-label="Readiness ${key.readiness} percent"><circle cx="70" cy="70" r="${r}" class="ring-bg"/>${key.readiness > 0 ? `<circle cx="70" cy="70" r="${r}" class="ring-fg" stroke-dasharray="${(key.readiness / 100) * c} ${c}" transform="rotate(-90 70 70)"/>` : ''}<text x="70" y="70" text-anchor="middle" class="ring-value">${key.readiness}%</text><text x="70" y="92" text-anchor="middle" class="ring-label">ready</text></svg><p>${defended} of 5 defended</p></div>
+<ol class="scorecard">${key.five
+    .map((s, i) => `<li class="${s.available ? s.status : 'na'}"><a href="#${s.kind}"><span class="q-num">${i + 1}</span><span class="ask">${esc(s.ask)}</span><span class="status ${s.status}">${s.available ? STATUS[s.status] : 'Not on the board'}</span></a></li>`)
+    .join('')}</ol>`
+}
+
+export function toBriefHtml(key: AnswerKey): string {
+  const scope = [
+    key.change.scope.prs?.length ? `PRs ${key.change.scope.prs.map(n => `#${n}`).join(' ')}` : '',
+    key.change.scope.branch ? `branch ${key.change.scope.branch.name}` : '',
+    key.change.scope.commits?.range ? `commits ${key.change.scope.commits.range}` : '',
+    key.change.scope.since || key.change.scope.until ? `${key.change.scope.since ?? '…'} → ${key.change.scope.until ?? 'now'}` : '',
+    key.change.scope.repo ? key.change.scope.repo.split('/').slice(-1)[0]! : ''
+  ].filter(Boolean)
+  const rest = [
+    impact(key),
+    churn(key),
+    key.risks.length
+      ? `<section id="risks"><h2>Risks and loose ends</h2><ul class="risks">${key.risks.map(r => `<li><strong>${esc(r.title)}</strong> ${esc(r.body)}${cites(r.evidence, r.inferred)}</li>`).join('')}</ul></section>`
+      : '',
+    key.plan.length
+      ? `<section id="plan"><h2>Plan vs. actual</h2><div class="cards">${key.plan.map(p => `<article class="card"><h3>${esc(p.title)}</h3><p class="pre">${esc(p.body)}</p>${cites(p.evidence, p.inferred)}</article>`).join('')}</div></section>`
+      : '',
+    timeline(key),
+    study(key)
+  ].join('\n')
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<base target="_blank">
+<title>Defense brief: ${esc(key.change.name)}</title>
+<style>${CSS}</style>
+</head>
+<body>
+<main>
+<header class="hero">
+<div><p class="eyebrow">Defense brief</p><h1>${esc(key.change.name)}</h1><p class="chips">${scope.map(s => `<span class="chip">${esc(s)}</span>`).join('')}<span class="chip">${esc(day(Date.now()))}</span></p>
+${key.summary.text ? `<p class="lead">${esc(key.summary.text)}</p>${cites(key.summary.evidence, key.summary.evidence.length === 0)}` : ''}</div>
+${scorecard(key)}
+</header>
+<p class="bar-note">The whiteboard test: anyone can pull you aside and ask you to explain this. What counts is the reasons: the shape on one diagram, each decision and why it won, the trust boundaries, the failure modes and how you would notice them. Not recall.</p>
+${key.five.map((s, i) => section(s, i + 1, key)).join('\n')}
+${rest}
+<footer><p class="muted">${key.drills.length} drill${key.drills.length === 1 ? '' : 's'}${key.drills.length ? `, latest ${day(key.drills[0]!.startedAt)}` : ''}. Every claim links to its evidence; anything with none says “inferred”. Made by Cognitive Defense Board.</p></footer>
+</main>
+</body>
+</html>
+`
+}
+
+/** The same brief as Markdown, answers included, for pasting into a doc or a PR. */
+export function toBriefMarkdown(key: AnswerKey): string {
+  const link = (c: Cited) => (c.href?.startsWith('https://') ? `[${c.label}](${c.href})` : `\`${c.label}\``)
+  const cl = (list: Cited[], inferred: boolean) => (inferred ? ' _(inferred)_' : list.length ? ` (${list.slice(0, 3).map(link).join(', ')})` : '')
+  const your = (i: AnswerItem) =>
+    i.latest ? `\n  - _Your answer (${STATUS[i.latest.grade.verdict]}, ${pct(i.latest.grade.score)}):_ ${i.latest.answer.replace(/\n/g, ' ')}${i.latest.grade.missed.length ? `\n  - _Missed:_ ${i.latest.grade.missed.join('; ')}` : ''}` : ''
+  const out = [`# Defense brief: ${key.change.name}`, '', `**Readiness ${key.readiness}%** · ${key.five.filter(s => s.status === 'defended').length} of 5 defended`, '', key.summary.text + cl(key.summary.evidence, !key.summary.evidence.length), '']
+  out.push('| Question | Status |', '|---|---|', ...key.five.map(s => `| ${s.ask} | ${s.available ? STATUS[s.status] : 'Not on the board'} |`), '')
+  key.five.forEach((s, n) => {
+    out.push(`## ${n + 1}. ${s.ask}`, '', `_A confident answer names ${s.names}. Red flag: ${s.redFlag}._`, '')
+    if (s.kind === 'how_it_works' && key.diagram) {
+      const name = (id: string) => key.diagram!.parts.find(p => p.id === id)?.name ?? id
+      out.push(...key.diagram.parts.map(p => `- **${p.name}**: ${p.does}`), '', ...key.diagram.flows.map((f, i) => `${i + 1}. ${name(f.from)} → ${name(f.to)}${f.label ? `: ${f.label}` : ''}`), '', key.diagram.summary, '')
+      out.push(...s.items.map(your).filter(Boolean))
+    } else {
+      for (const i of s.items) {
+        const owner = i.owner === 'agent' ? ' **Red flag: the agent picked it.**' : ''
+        out.push(`- **${i.title}**${owner}${cl(i.evidence, i.inferred)}`, ...Object.entries(i.fields).map(([k, v]) => `  - ${k}: ${v}`))
+        const said = i.evidence.filter(c => c.quote && c.speaker && c.speaker !== 'unknown').slice(0, 2)
+        out.push(...said.map(c => `  - > ${c.speaker === 'you' ? 'You' : c.speaker === 'Claude' ? 'Claude' : 'A reviewer'}: ${c.quote}`))
+        const y = your(i)
+        if (y) out.push(y.slice(1))
+      }
+    }
+    out.push('')
+  })
+  if (key.risks.length) out.push('## Risks and loose ends', '', ...key.risks.map(r => `- **${r.title}**: ${r.body}${cl(r.evidence, r.inferred)}`), '')
+  if (key.study.items.length) out.push('## Re-read before the review', '', ...key.study.items.map(c => `- [${c.studied ? 'x' : ' '}] ${link(c)} ${c.title}`), '')
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
+}
+
+const CSS = `
+:root { color-scheme: light dark; --ink: #1d1f24; --ink-2: #4a4f59; --ink-3: #7c828d; --paper: #f6f4ef; --surface: #fff; --surface-2: #f0eee9; --line: #dedad2; --accent: #2f5bd3; --ok: #2c7a4b; --warn: #a86b00; --bad: #b4362c; --add: #2c7a4b; --del: #b4362c; }
+@media (prefers-color-scheme: dark) { :root { --ink: #ecebe7; --ink-2: #b9b8b2; --ink-3: #8a8983; --paper: #1b1c1f; --surface: #26272b; --surface-2: #2f3035; --line: #3d3e44; --accent: #7c9cf5; --ok: #7fd3a0; --warn: #f0c070; --bad: #f08a80; --add: #7fd3a0; --del: #f08a80; } }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 40px 24px 80px; font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--paper); }
+main { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+h1 { font-size: 32px; line-height: 1.15; margin: 4px 0 10px; }
+h2 { font-size: 21px; margin: 0; }
+h3 { font-size: 15px; margin: 0 0 8px; }
+h3.sub { margin: 18px 0 8px; color: var(--ink-2); }
+a { color: var(--accent); }
+.muted { color: var(--ink-3); }
+.eyebrow { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.hero { display: grid; grid-template-columns: 1fr 300px; gap: 28px; align-items: start; }
+.lead { font-size: 16px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.chip { padding: 1px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--ink-2); background: var(--surface); }
+.hero-score { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.hero-score p { margin: 0; font-weight: 600; }
+.ring { width: 150px; height: 150px; }
+.ring-bg { fill: none; stroke: var(--surface-2); stroke-width: 14; }
+.ring-fg { fill: none; stroke: var(--accent); stroke-width: 14; stroke-linecap: round; }
+.ring-value { font-size: 30px; font-weight: 800; fill: var(--ink); }
+.ring-label { font-size: 12px; fill: var(--ink-3); text-transform: uppercase; letter-spacing: .08em; }
+.scorecard { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; padding: 0; margin: 0; list-style: none; }
+.scorecard a { display: flex; flex-direction: column; gap: 8px; height: 100%; padding: 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); border-top: 5px solid var(--line); color: inherit; text-decoration: none; }
+.scorecard li.defended a { border-top-color: var(--ok); } .scorecard li.shaky a { border-top-color: var(--warn); } .scorecard li.cant_explain a { border-top-color: var(--bad); }
+.scorecard li.na a { opacity: .55; }
+.scorecard .ask { font-weight: 700; line-height: 1.25; flex: 1; }
+.q-num { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: var(--paper); font-size: 13px; font-weight: 700; flex: none; }
+.status { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); }
+.status.defended { color: var(--ok); } .status.shaky { color: var(--warn); } .status.cant_explain { color: var(--bad); }
+.bar-note { margin: 0; padding: 14px 18px; border-left: 4px solid var(--accent); background: var(--surface); border-radius: 0 10px 10px 0; color: var(--ink-2); }
+section { display: flex; flex-direction: column; gap: 12px; padding: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+.q-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rubric { margin: 0; font-size: 14px; color: var(--ink-2); }
+.rubric span:first-child { font-weight: 600; color: var(--ink); }
+.flag { font-weight: 600; color: var(--bad); }
+.diagram { width: 100%; height: auto; max-height: 560px; }
+.node rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+.node-name { font-weight: 700; font-size: 13px; fill: var(--ink); }
+.node-does { font-size: 11.5px; fill: var(--ink-2); }
+.edge { fill: none; stroke: var(--accent); stroke-width: 1.8; opacity: .8; }
+.arrowhead { fill: var(--accent); }
+.badge circle { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.badge text { font-size: 11px; font-weight: 700; fill: var(--surface); }
+.flows { margin: 0; padding-left: 22px; font-size: 14px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.card { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.card.defended { border-left: 4px solid var(--ok); } .card.shaky { border-left: 4px solid var(--warn); } .card.cant_explain { border-left: 4px solid var(--bad); }
+dl { display: grid; grid-template-columns: 74px 1fr; gap: 6px 10px; margin: 0 0 10px; font-size: 14px; }
+dt { font-weight: 700; color: var(--ink-3); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding-top: 2px; }
+dd { margin: 0; }
+s { color: var(--ink-3); }
+.owner { margin: 8px 0; padding: 6px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.owner.agent { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.owner.person { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+.owner.unclear { background: var(--surface-2); color: var(--ink-3); }
+.quotes { display: flex; flex-direction: column; gap: 6px; }
+.quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--ink-3); background: var(--surface); border-radius: 0 8px 8px 0; font-size: 13px; color: var(--ink-2); }
+.quote.you { border-left-color: var(--ok); } .quote.Claude { border-left-color: #8a5cf6; } .quote.reviewer { border-left-color: var(--accent); }
+.who { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); border-bottom: 2px solid var(--line); padding: 8px; }
+td { padding: 10px 8px 4px; vertical-align: top; }
+tr.detail td { padding: 0 8px 12px; border-bottom: 1px solid var(--line); }
+.gap { color: var(--bad); font-weight: 600; }
+.cites { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.cite { padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font: 11.5px/1.6 ui-monospace, monospace; color: var(--accent); text-decoration: none; background: var(--surface); }
+.cite.studied { border-color: var(--ok); color: var(--ok); }
+.cite.inferred { border: 1px dashed var(--bad); color: var(--bad); }
+.cite.more { color: var(--ink-3); }
+.yours { margin-top: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: 14px; }
+.yours summary { cursor: pointer; font-weight: 600; }
+.yours.empty summary { color: var(--ink-3); font-weight: 500; }
+.yours .answer { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--ink-3); white-space: pre-wrap; }
+.yours ul { margin: 4px 0 8px; padding-left: 20px; }
+.yours .flag strong { color: var(--bad); }
+.bars { width: 100%; height: auto; }
+.bar { fill: color-mix(in srgb, var(--accent) 45%, transparent); } .bar.strong { fill: var(--accent); } .bar.add { fill: var(--add); } .bar.del { fill: var(--del); }
+.bar-label { font-size: 12px; fill: var(--ink-2); } .bar-value { font-size: 11.5px; fill: var(--ink-3); }
+.note { padding: 10px 14px; border-radius: 10px; background: var(--paper); }
+.note p { margin: 4px 0 0; }
+.risks { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.timeline li { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-top: 4px solid var(--accent); background: var(--paper); border-radius: 0 0 10px 10px; font-size: 13px; }
+.when { font-weight: 700; }
+.checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.checklist .box { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 8px; border: 1.5px solid var(--ink-3); border-radius: 5px; font-size: 12px; vertical-align: -3px; }
+.checklist li.done .box { border-color: var(--ok); color: var(--ok); }
+.pre { white-space: pre-wrap; }
+footer { text-align: center; font-size: 13px; }
+@media (max-width: 760px) { .hero { grid-template-columns: 1fr; } .scorecard { grid-template-columns: 1fr 1fr; } }
+@media print { body { background: #fff; padding: 0; } section { break-inside: avoid; border-color: #ccc; } .yours { display: block; } details > summary { list-style: none; } details:not([open]) > *:not(summary) { display: block; } }
+`

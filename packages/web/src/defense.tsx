@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type CitationInfo, type DefenseState, type DrillView, type Grade } from './api.ts'
+import { api, type AnswerKey, type CitationInfo, type DefenseState, type DrillView, type Grade } from './api.ts'
 
 const KIND = {
   how_it_works: 'How does it work?',
@@ -24,7 +24,8 @@ export function DefensePanel({
   citations,
   onClosedBook,
   onError,
-  onOpenCitation
+  onOpenCitation,
+  onOpenBrief
 }: {
   changeId: string
   refreshKey: number
@@ -32,6 +33,7 @@ export function DefensePanel({
   onClosedBook: (closed: boolean) => void
   onError: (text: string) => void
   onOpenCitation: (info: CitationInfo) => void
+  onOpenBrief: () => void
 }) {
   const [state, setState] = useState<DefenseState | null>(null)
   const [drill, setDrill] = useState<DrillView | null>(null)
@@ -220,7 +222,13 @@ export function DefensePanel({
           ))}
         </section>
       )}
-      <button className="btn" onClick={() => void api.download(`/changes/${changeId}/brief`).catch(e => onError(e.message))}>Download defense brief</button>
+      <div className="proposal-actions">
+        <button className="btn" data-variant="primary" onClick={onOpenBrief} title="Where you stand, the answers to the five questions, and what to re-read">
+          Open the brief
+        </button>
+        <button className="btn" onClick={() => void api.download(`/changes/${changeId}/brief?format=html`).catch(e => onError(e.message))}>Download</button>
+      </div>
+      <StudyList changeId={changeId} refreshKey={refreshKey} onError={onError} onOpenCitation={onOpenCitation} />
       {state.drills.length > 0 && (
         <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-1)' }}>
           <h2>History</h2>
@@ -286,5 +294,37 @@ function GradeView({ grade, expected, citations, onOpenCitation }: { grade: Grad
         </details>
       )}
     </div>
+  )
+}
+
+/** What to re-read before the review; opening an item counts it as read. */
+function StudyList({ changeId, refreshKey, onError, onOpenCitation }: { changeId: string; refreshKey: number; onError: (text: string) => void; onOpenCitation: (info: CitationInfo) => void }) {
+  const [key, setKey] = useState<AnswerKey | null>(null)
+  useEffect(() => {
+    let live = true
+    void api.answers(changeId).then(k => live && setKey(k), () => live && setKey(null))
+    return () => {
+      live = false
+    }
+  }, [changeId, refreshKey])
+  if (!key || key.study.items.length === 0) return null
+  const open = (id: string) => {
+    const c = key.study.items.find(i => i.id === id)!
+    onOpenCitation(c as unknown as CitationInfo)
+    void api.studied(changeId, [id]).catch(e => onError(e.message))
+    setKey({ ...key, study: { items: key.study.items.map(i => (i.id === id ? { ...i, studied: true } : i)), studied: key.study.studied + (c.studied ? 0 : 1) } })
+  }
+  return (
+    <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-1)' }} aria-label="Re-read before the review">
+      <h2>Re-read ({key.study.studied}/{key.study.items.length})</h2>
+      {key.study.items.map(c => (
+        <button key={c.id} className="menu-item" style={{ justifyContent: 'flex-start' }} onClick={() => open(c.id)} title={c.title}>
+          <span aria-hidden="true">{c.studied ? '✓' : '○'}</span>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <code>{c.label}</code> {c.title}
+          </span>
+        </button>
+      ))}
+    </section>
   )
 }

@@ -1,11 +1,12 @@
 import type { Job } from '../../core/src/agents/jobs.ts'
+import type { AnswerKey } from '../../core/src/defense/answers.ts'
 import type { AreaStanding, Grade, Question, QuestionStanding } from '../../core/src/defense/defense.ts'
 import type { Citation } from '../../core/src/evidence/provenance.ts'
 import type { Change as Work, ChangeSummary } from '../../core/src/evidence/store.ts'
 import type { ChangeScope, EvidenceRecord } from '../../core/src/evidence/types.ts'
 import type { Board, Change, Layout, Proposal } from '../../core/src/types.ts'
 
-export type { AreaStanding, QuestionStanding, ChangeScope, ChangeSummary, Citation, Grade, Job, Question, Work }
+export type { AnswerKey, AreaStanding, QuestionStanding, ChangeScope, ChangeSummary, Citation, Grade, Job, Question, Work }
 export type CitationInfo = Citation & { title: string; kind: string; source: string; at: number; text: string; redactions: number }
 export type TimelineRecord = EvidenceRecord & { citation: Citation; redactions: number }
 export type DrillQuestion = Pick<Question, 'id' | 'kind' | 'area' | 'prompt' | 'card'> & Partial<Pick<Question, 'expected' | 'evidence'>>
@@ -103,6 +104,9 @@ export const api = {
 
   // Defense
   defense: (changeId: string) => call<DefenseState>(`/changes/${changeId}/defense`),
+  answers: (changeId: string) => call<{ answers: AnswerKey }>(`/changes/${changeId}/answers`).then(r => r.answers),
+  briefPage: (changeId: string) => call<{ page: string }>(`/changes/${changeId}/brief?format=html&view=1`).then(r => r.page),
+  studied: (changeId: string, records: string[]) => post<{ marked: number }>(`/changes/${changeId}/studied`, { records }),
   startDrill: (changeId: string, count: number) => post<{ drill: DrillView }>(`/changes/${changeId}/drills`, { count }).then(r => r.drill),
   drill: (id: string) => call<{ drill: DrillView }>(`/drills/${id}`).then(r => r.drill),
   answer: (drillId: string, question: string, answer: string, signal?: AbortSignal, followUp?: string) =>

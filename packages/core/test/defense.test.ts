@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { DefenseStore, defenseBrief, gradeAnswer, makeQuestions, markBoard, verdictOf, type Grade } from '../src/defense/defense.ts'
+import { DefenseStore, gradeAnswer, makeQuestions, markBoard, verdictOf, type Grade } from '../src/defense/defense.ts'
 import { EvidenceStore } from '../src/evidence/store.ts'
 import type { EvidenceRecord } from '../src/evidence/types.ts'
 import type { ModelRunner } from '../src/model.ts'
@@ -158,16 +158,6 @@ describe('drills, standings and the board', () => {
     assert.equal(defense.drill(first.id).readiness, 40)
   })
 
-  test('the brief has readiness, standings, decisions with citations, and inferred labels', () => {
-    const { evidence, defense, change, board } = setup()
-    const standings = defense.standings(change.id, board)
-    const brief = defenseBrief(change, board, standings, [], evidence.records(['e1', 'e2', 'e3']))
-    assert.match(brief, /^# Defense brief: Quests/)
-    assert.match(brief, /Readiness \*\*0%\*\*/)
-    assert.match(brief, /\| server\/quests \| Not asked yet \| 0 \|/)
-    assert.match(brief, /\*\*Reuse v0 tables\*\*: no new tables \(\[#1 comment server\/x\.rs:4\]\(https:\/\/github\.com\/o\/r\/pull\/1#discussion_r2\)\)/)
-    assert.match(brief, /Risk: CI red _\(inferred\)_/)
-  })
 })
 
 describe('the whiteboard test', () => {

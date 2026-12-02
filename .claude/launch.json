@@ -4,7 +4,13 @@
     {
       "name": "board",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["--no-warnings", "packages/core/src/cli.ts", "serve", "--port", "4319"],
+      "runtimeArgs": [
+        "--no-warnings",
+        "packages/core/src/cli.ts",
+        "serve",
+        "--port",
+        "4319"
+      ],
       "port": 4319
     }
   ]

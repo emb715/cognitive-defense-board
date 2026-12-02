@@ -130,9 +130,16 @@ describe('HTTP: changes, defense and exports', () => {
     const finished = await json(`/api/drills/${drill.id}/finish`, { method: 'POST' })
     assert.ok(finished.readiness > 0)
 
-    const brief = await api(`/api/changes/${change.id}/brief`)
+    const brief = await api(`/api/changes/${change.id}/brief?format=md`)
     assert.match(brief.headers.get('content-disposition') ?? '', /attachment; filename="defense-brief-quests\.md"/)
     assert.match(await brief.text(), /^# Defense brief: Quests/)
+    const html = await api(`/api/changes/${change.id}/brief`)
+    assert.match(html.headers.get('content-disposition') ?? '', /filename="defense-brief-quests\.html"/)
+    const view = await json(`/api/changes/${change.id}/brief?format=html&view=1`)
+    assert.match(view.page, /<!doctype html>/)
+    const key = await json(`/api/changes/${change.id}/answers`)
+    assert.equal(key.answers.five.length, 5)
+    assert.equal((await api(`/api/changes/${change.id}/brief?format=pdf`)).status, 400)
     for (const [format, type] of [['md', 'text/markdown'], ['csv', 'text/csv'], ['html', 'text/html']]) {
       const res = await api(`/api/boards/${boardId}/export?format=${format}`)
       assert.match(res.headers.get('content-type') ?? '', new RegExp(type!))
