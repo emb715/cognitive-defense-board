@@ -5,6 +5,7 @@ import type { EvidenceRecord } from '../evidence/types.ts'
 import type { Board, CardItem, DefenseStatus, Item } from '../types.ts'
 import { allRecords } from '../whathappened/build.ts'
 import { changeMap, episodes, type Episode } from '../whathappened/analyze.ts'
+import { diffsOf, type FileDiff } from './diffs.ts'
 import { DefenseStore, FIVE, RUBRIC, makeQuestions, type AreaStanding, type Grade, type QuestionKind, type QuestionStanding } from './defense.ts'
 
 /**
@@ -50,6 +51,8 @@ export type AnswerKey = {
   areas: AreaStanding[]
   impact: AnswerItem[]
   churn: Array<{ area: string; additions: number; deletions: number; files: number }>
+  /** Before and after from the real diffs of the most-changed files. */
+  diffs: Array<FileDiff & { evidence: Cited[] }>
   risks: AnswerItem[]
   plan: AnswerItem[]
   timeline: Episode[]
@@ -215,6 +218,7 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
     areas: defense.standings(change.id, board),
     impact: cards.filter(c => c.role === 'impact').map(c => item(c)),
     churn: map.areas.map(a => ({ area: a.name, additions: a.additions, deletions: a.deletions, files: a.files.length })),
+    diffs: diffsOf(records).map(d => ({ ...d, evidence: citeAll([d.record]) })),
     risks: cards.filter(c => c.role === 'risk' || c.role === 'loose_end' || c.role === 'follow_up').map(c => item(c)),
     plan: cards.filter(c => c.role === 'plan').map(c => item(c)),
     timeline: episodes(records),

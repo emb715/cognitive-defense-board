@@ -1,3 +1,4 @@
+import type { DiffRow } from './diffs.ts'
 import type { AnswerItem, AnswerKey, AnswerSection, Cited, Diagram, SequenceView } from './answers.ts'
 
 /**
@@ -309,6 +310,22 @@ function churn(key: AnswerKey): string {
   )}</section>`
 }
 
+/** Before and after from the real diffs: old on the left, new on the right, changed lines marked. */
+function beforeAfter(key: AnswerKey): string {
+  if (!key.diffs.length) return ''
+  const cell = (side: DiffRow['old'], cls: 'del' | 'add') =>
+    side ? `<td class="ln">${side.n}</td><td class="code${side.changed ? ` ${cls}` : ''}">${esc(side.text) || ' '}</td>` : '<td class="ln"></td><td class="code none"></td>'
+  const files = key.diffs.map(d => {
+    const hunks = d.hunks
+      .map(h => `<tr class="hunk"><td colspan="4">${esc(h.header)}</td></tr>${h.rows.map(r => `<tr>${cell(r.old, 'del')}${cell(r.new, 'add')}</tr>`).join('')}${h.cut ? '<tr class="hunk"><td colspan="4">… more in this hunk</td></tr>' : ''}`)
+      .join('')
+    const label = d.status === 'A' ? 'new file' : d.status === 'D' ? 'deleted' : d.status === 'R' ? 'renamed' : 'modified'
+    return `<details class="diff"${d === key.diffs[0] ? ' open' : ''}><summary><code>${esc(d.path)}</code> <span class="muted">${label} · +${d.additions} −${d.deletions} · ${esc(d.commit)}</span></summary>
+<div class="diff-scroll"><table class="split"><colgroup><col class="ln-col"><col><col class="ln-col"><col></colgroup><thead><tr><th colspan="2">Before</th><th colspan="2">After</th></tr></thead><tbody>${hunks}</tbody></table></div>${d.more ? `<p class="muted">${d.more} more hunk${d.more === 1 ? '' : 's'} in this file.</p>` : ''}${cites(d.evidence, false)}</details>`
+  })
+  return `<section id="diffs"><h2>Before and after</h2><p class="muted">The most-changed files, from the real diffs: be ready to say what each change does and why the old code wasn't enough.</p>${files.join('')}</section>`
+}
+
 function timeline(key: AnswerKey): string {
   if (!key.timeline.length) return ''
   return `<section id="timeline"><h2>How the work went</h2><ol class="timeline">${key.timeline
@@ -345,6 +362,7 @@ export function toBriefHtml(key: AnswerKey): string {
   const rest = [
     impact(key),
     churn(key),
+    beforeAfter(key),
     key.risks.length
       ? `<section id="risks"><h2>Risks and loose ends</h2><ul class="risks">${key.risks.map(r => `<li><strong>${esc(r.title)}</strong> ${esc(r.body)}${cites(r.evidence, r.inferred)}</li>`).join('')}</ul></section>`
       : '',
@@ -416,6 +434,15 @@ export function toBriefMarkdown(key: AnswerKey): string {
     }
     out.push('')
   })
+  if (key.diffs.length) {
+    out.push('## Before and after', '')
+    for (const d of key.diffs) {
+      const body = d.hunks.flatMap(h => [h.header, ...h.rows.flatMap(r => (r.old && r.new && !r.old.changed ? [` ${r.old.text}`] : [...(r.old ? [`-${r.old.text}`] : []), ...(r.new ? [`+${r.new.text}`] : [])]))])
+      // A fence longer than any backtick run in the code, so the code can't close it.
+      const fence = '`'.repeat(Math.max(3, ...body.map(l => Math.max(0, ...(l.match(/`+/g) ?? []).map(m => m.length + 1)))))
+      out.push(`**${d.path}** (+${d.additions} −${d.deletions}, ${d.commit})${cl(d.evidence, false)}`, '', `${fence}diff`, ...body, fence, '')
+    }
+  }
   if (key.risks.length) out.push('## Risks and loose ends', '', ...key.risks.map(r => `- **${r.title}**: ${r.body}${cl(r.evidence, r.inferred)}`), '')
   if (key.study.items.length) out.push('## Re-read before the review', '', ...key.study.items.map(c => `- [${c.studied ? 'x' : ' '}] ${link(c)} ${c.title}`), '')
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
@@ -484,6 +511,19 @@ a .step-label { fill: var(--accent); text-decoration: underline; }
 .serves { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
 .serves.none { color: var(--warn); font-weight: 600; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.diff { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.diff > summary { padding: 10px 14px; cursor: pointer; display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+.diff > .cites, .diff > p { padding: 0 14px 10px; margin: 0; }
+.diff-scroll { overflow-x: auto; border-top: 1px solid var(--line); }
+.split { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/1.5 ui-monospace, monospace; }
+.split th { text-align: left; padding: 6px 10px; font: 600 11px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); background: var(--surface-2); }
+.split .ln-col { width: 48px; }
+.split .ln { padding: 0 8px; text-align: right; color: var(--ink-3); user-select: none; vertical-align: top; }
+.split .code { padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; }
+.split .code.del { background: color-mix(in srgb, var(--del) 14%, transparent); }
+.split .code.add { background: color-mix(in srgb, var(--add) 14%, transparent); }
+.split .code.none { background: var(--surface-2); }
+.split .hunk td { padding: 4px 10px; color: var(--ink-3); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .card { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .card.defended { border-left: 4px solid var(--ok); } .card.shaky { border-left: 4px solid var(--warn); } .card.cant_explain { border-left: 4px solid var(--bad); }
 dl { display: grid; grid-template-columns: 74px 1fr; gap: 6px 10px; margin: 0 0 10px; font-size: 14px; }

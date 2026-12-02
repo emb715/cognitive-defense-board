@@ -60,7 +60,9 @@ export function BriefPage({ changeId, refreshKey, onBack, onError }: { changeId:
             onLoad={e => {
               const frame = e.currentTarget
               const fit = () => {
-                const h = frame.contentDocument?.documentElement.scrollHeight
+                // The body's own height, not the document's: the document never reports less than the
+                // frame, so closing a section would never let the frame shrink back.
+                const h = frame.contentDocument?.body.scrollHeight
                 if (h) frame.style.height = `${h + 8}px`
               }
               fit()

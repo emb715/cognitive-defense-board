@@ -131,6 +131,9 @@ visual page to read before a review, and it holds the answers:
   - trust boundaries, data structures and failure modes as tables, gaps in red
 - your latest answer under each, with its grade, what it missed and any red flag
 - system impact and churn as bar charts, risks, the timeline
+- **before and after** for the most-changed files (modified source first; never tests, lockfiles or
+  assets): the real diff side by side, old code on the left and new on the right, cited to its commit.
+  No model writes it. In Markdown it is a `diff` block.
 - a re-read list that ticks off what you have opened
 
 It runs no scripts and cites everything. While a drill is open it asks before showing the answers.
