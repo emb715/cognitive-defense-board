@@ -6,7 +6,7 @@ import type { ModelRunner } from '../model.ts'
 import type { BoardStore } from '../store.ts'
 import type { Board, CardRole, ItemData, NoteColor } from '../types.ts'
 import { changeMap, connectionLabel, episodes, withImports, type ChangeMap, type Episode } from './analyze.ts'
-import { normalizeFindings, synthesize, type Findings } from './findings.ts'
+import { normalizeFindings, synthesizeInPasses, type Findings } from './findings.ts'
 import { buildPack, type EvidencePack } from './pack.ts'
 import { dependentsOf, type ImpactCard } from './dependents.ts'
 import { anchorSequences } from './anchors.ts'
@@ -273,7 +273,7 @@ export function builtItems(board: Board): string[] {
 export async function buildWhatHappened(
   deps: { boards: BoardStore; evidence: EvidenceStore; runner?: ModelRunner; home?: string },
   changeId: string,
-  options: { findings?: unknown; signal?: AbortSignal } = {}
+  options: { findings?: unknown; signal?: AbortSignal; onProgress?: (text: string) => void } = {}
 ): Promise<{ board: Board; findings: Findings; inferred: number; cited: number }> {
   const change = deps.evidence.change(changeId)
   const { pack, areas, map: coChange, records } = packFor(deps.evidence, changeId)
@@ -283,7 +283,7 @@ export async function buildWhatHappened(
   const map = withImports(coChange, dependents?.links ?? [])
   let findings: Findings
   if (options.findings !== undefined) findings = normalizeFindings(options.findings, pack, areas)
-  else if (deps.runner) findings = await synthesize(deps.runner, pack, areas, change.name, { dependents: dependents?.prompt || undefined, signal: options.signal })
+  else if (deps.runner) findings = await synthesizeInPasses(deps.runner, records, areas, change.name, { dependents: dependents?.prompt || undefined, signal: options.signal, onProgress: options.onProgress })
   else throw new Error('No findings and no model to write them.')
   findings.sequences = await anchorSequences(deps.evidence, change, records, findings.sequences, deps.home ?? dataHome()).catch(() => findings.sequences)
   const items = layoutWhatHappened(change.name, map, episodes(records), findings, dependents?.cards ?? [])

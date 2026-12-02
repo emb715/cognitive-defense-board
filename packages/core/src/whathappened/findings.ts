@@ -1,6 +1,7 @@
 import { extractJson, type ModelRunner } from '../model-io.ts'
 import { clean } from '../sanitize.ts'
-import type { EvidencePack } from './pack.ts'
+import type { EvidenceRecord } from '../evidence/types.ts'
+import { buildPack, slicePacks, type EvidencePack } from './pack.ts'
 
 /**
  * What a model (or a chat) says about a change, each claim citing evidence handles from the pack.
@@ -254,4 +255,63 @@ export function findingsPrompt(pack: EvidencePack, areaNames: string[], changeNa
 export async function synthesize(runner: ModelRunner, pack: EvidencePack, areaNames: string[], changeName: string, options: { dependents?: string; signal?: AbortSignal } = {}): Promise<Findings> {
   const reply = await runner.complete({ role: 'planning', system: FINDINGS_SYSTEM, prompt: findingsPrompt(pack, areaNames, changeName, options.dependents), timeoutMs: 300_000, signal: options.signal })
   return normalizeFindings(extractJson(reply), pack, areaNames)
+}
+
+const MERGE_RULES = `
+
+You are given NOTES: findings already written, in this same JSON shape, from consecutive slices of the evidence, in time order. Each slice only saw its own part. Merge them into one set of findings for the whole change:
+- Later slices win when they contradict earlier ones: the work moved on. Say so in plan_vs_actual when a plan changed.
+- Join duplicates into one item and keep the evidence handles of both. Keep every handle you keep exactly as written.
+- One overview and 1-3 sequences for the whole change, not one per slice. Renumber requirements R1, R2... and update each decision's "serves" to match.
+- Keep the limits above (3-8 parts, 3-8 decisions, and so on): choose what a reviewer would ask about.
+- A SUMMARY of the evidence follows the notes, for checking: cite only handles that appear in the notes or the summary.`
+
+/**
+ * Explain a change whose evidence does not fit one call: notes on each time slice, then one
+ * call that merges them. Changes that fit take the one-call path. At most 3 slice calls at once.
+ */
+export async function synthesizeInPasses(
+  runner: ModelRunner,
+  records: EvidenceRecord[],
+  areaNames: string[],
+  changeName: string,
+  options: { dependents?: string; signal?: AbortSignal; onProgress?: (text: string) => void; budget?: number; maxSlices?: number } = {}
+): Promise<Findings & { passes: number }> {
+  const whole = buildPack(records, options.budget)
+  if (whole.omitted === 0) return { ...(await synthesize(runner, whole, areaNames, changeName, options)), passes: 1 }
+  const slices = slicePacks(records, options.budget, options.maxSlices)
+  if (slices.length === 1) return { ...(await synthesize(runner, slices[0]!, areaNames, changeName, options)), passes: 1 }
+  const say = options.onProgress ?? (() => {})
+  const notes: unknown[] = new Array(slices.length)
+  let next = 0
+  let done = 0
+  const worker = async () => {
+    while (next < slices.length) {
+      const i = next++
+      if (options.signal?.aborted) throw new Error('Stopped.')
+      const prompt = `Slice ${i + 1} of ${slices.length} of the evidence, in time order. Write findings for what this slice shows.\n${findingsPrompt(slices[i]!, areaNames, changeName, i === slices.length - 1 ? options.dependents : undefined)}`
+      notes[i] = extractJson(await runner.complete({ role: 'planning', system: FINDINGS_SYSTEM, prompt, timeoutMs: 300_000, signal: options.signal }))
+      say(`Read ${++done} of ${slices.length} slices of the evidence`)
+    }
+  }
+  say(`The evidence is long: reading it in ${slices.length} slices`)
+  await Promise.all(Array.from({ length: Math.min(3, slices.length) }, worker))
+  say('Merging the notes into one explanation')
+  const summary = buildPack(records, Math.floor((options.budget ?? 90_000) / 2))
+  const prompt = [
+    `Change: ${changeName}`,
+    `AREAS: ${areaNames.length ? areaNames.join(' | ') : '(no code changes collected)'}`,
+    options.dependents ? `What a scan of the code at the change's last commit found:\n${options.dependents}` : '',
+    '<<<NOTES',
+    ...notes.map((n, i) => `## Slice ${i + 1} of ${notes.length}\n${JSON.stringify(n)}`),
+    'NOTES>>>',
+    `<<<SUMMARY (${summary.included} of ${records.length} items, highest value first)`,
+    summary.text,
+    'SUMMARY>>>'
+  ]
+    .filter(Boolean)
+    .join('\n')
+  const reply = await runner.complete({ role: 'planning', system: FINDINGS_SYSTEM + MERGE_RULES, prompt, timeoutMs: 300_000, signal: options.signal })
+  // Every slice shares the whole change's handles, so any one of them resolves the merged citations.
+  return { ...normalizeFindings(extractJson(reply), slices[0]!, areaNames), passes: slices.length + 1 }
 }

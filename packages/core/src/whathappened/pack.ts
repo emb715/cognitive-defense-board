@@ -93,8 +93,10 @@ function render(r: EvidenceRecord, handle: string, patchBudget: { left: number }
   }
 }
 
-/** Build the pack: highest-value records first within the budget, then printed in time order. */
-export function buildPack(records: EvidenceRecord[], budget = BUDGET.total): EvidencePack {
+type Prepared = { ordered: EvidenceRecord[]; handles: Record<string, string>; handleOf: Map<string, string>; candidates: EvidenceRecord[]; patched: Set<string> }
+
+/** Handles for every record (time order), the records worth showing, and which files get patch excerpts. */
+function prepare(records: EvidenceRecord[]): Prepared {
   const ordered = [...records].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
   const handles: Record<string, string> = {}
   ordered.forEach((r, i) => (handles[`E${i + 1}`] = r.id))
@@ -119,7 +121,12 @@ export function buildPack(records: EvidenceRecord[], budget = BUDGET.total): Evi
       .slice(0, BUDGET.patchFiles)
       .map(r => r.id)
   )
+  return { ordered, handles, handleOf, candidates, patched }
+}
 
+/** Build the pack: highest-value records first within the budget, then printed in time order. */
+export function buildPack(records: EvidenceRecord[], budget = BUDGET.total): EvidencePack {
+  const { ordered, handles, handleOf, candidates, patched } = prepare(records)
   const chosen = new Map<string, string>()
   let used = 0
   for (const r of [...candidates].sort((a, b) => priority(a) - priority(b) || a.at - b.at)) {
@@ -130,4 +137,42 @@ export function buildPack(records: EvidenceRecord[], budget = BUDGET.total): Evi
   }
   const text = ordered.filter(r => chosen.has(r.id)).map(r => chosen.get(r.id)!).join('\n')
   return { text, handles, included: chosen.size, omitted: records.length - chosen.size }
+}
+
+/**
+ * Every record, split into consecutive time slices that each fit the budget: what a long change
+ * is read as when one pack would leave evidence out. All slices share one set of handles, so
+ * notes from each slice cite the same E numbers. At most `maxSlices`; a change bigger than that
+ * drops its lowest-value records evenly first, and says how many in `omitted`.
+ */
+export function slicePacks(records: EvidenceRecord[], budget = BUDGET.total, maxSlices = 6): EvidencePack[] {
+  const { handles, handleOf, candidates, patched } = prepare(records)
+  let pieces = candidates.map(r => ({ r, text: render(r, handleOf.get(r.id)!, { left: patched.has(r.id) ? 1 : 0 }) }))
+  const size = (ps: typeof pieces) => ps.reduce((n, p) => n + p.text.length + 1, 0)
+  // Too much even for every slice: drop the lowest-value pieces until it fits.
+  const room = budget * maxSlices * 0.95
+  if (size(pieces) > room) {
+    const byValue = [...pieces].sort((a, b) => priority(a.r) - priority(b.r) || a.r.at - b.r.at)
+    const keep = new Set<string>()
+    let used = 0
+    for (const p of byValue) {
+      if (used + p.text.length + 1 > room) continue
+      keep.add(p.r.id)
+      used += p.text.length + 1
+    }
+    pieces = pieces.filter(p => keep.has(p.r.id))
+  }
+  const slices: Array<typeof pieces> = [[]]
+  let used = 0
+  for (const p of pieces) {
+    const piece = p.text.length > budget ? { ...p, text: p.text.slice(0, budget - 2) + ' …' } : p
+    if (used + piece.text.length + 1 > budget && slices.at(-1)!.length) {
+      slices.push([])
+      used = 0
+    }
+    slices.at(-1)!.push(piece)
+    used += piece.text.length + 1
+  }
+  const omitted = records.length - pieces.length
+  return slices.map(ps => ({ text: ps.map(p => p.text).join('\n'), handles, included: ps.length, omitted }))
 }

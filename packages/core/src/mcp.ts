@@ -13,6 +13,7 @@ import { InvalidChange } from './sanitize.ts'
 import { createServices, type Services } from './services.ts'
 import { BoardStore, NotFound } from './store.ts'
 import { allRecords, buildWhatHappened, packFor } from './whathappened/build.ts'
+import { slicePacks } from './whathappened/pack.ts'
 import { FINDINGS_SYSTEM } from './whathappened/findings.ts'
 import { prsOf, stackOf, stackOrder } from './whathappened/stack.ts'
 import { LAYOUTS, NOTE_COLORS, type ProposalItemPayload } from './types.ts'
@@ -226,14 +227,20 @@ export function createMcpServer(source: BoardStore | Services = createServices()
     'whathappened_evidence',
     {
       title: 'Evidence pack for "What happened"',
-      description: `The evidence of a change packed for explaining it: every item has a handle like E12, plus the areas the code changed in. Read it, then call whathappened_write with findings that cite handles. The instructions for writing findings come back with it. ${UNTRUSTED}`,
-      inputSchema: { change: z.string() },
+      description: `The evidence of a change packed for explaining it: every item has a handle like E12, plus the areas the code changed in. Read it, then call whathappened_write with findings that cite handles. The instructions for writing findings come back with it. When "omitted" is above 0 the change is too long for one read: "slices" says how many time slices hold all of it; read each with slice: 1, 2, … (handles are the same in every slice) before writing. ${UNTRUSTED}`,
+      inputSchema: { change: z.string(), slice: z.number().int().min(1).optional().describe('Read this time slice (1-based) of a long change instead of the packed summary.') },
       annotations: { readOnlyHint: true }
     },
     async input =>
       guard(() => {
-        const { pack, areas } = packFor(evidence, findChange(input.change).id)
-        return { ok: true, areas, items: pack.included, omitted: pack.omitted, how_to_write_findings: FINDINGS_SYSTEM, evidence: pack.text, note: UNTRUSTED }
+        const { pack, areas, records } = packFor(evidence, findChange(input.change).id)
+        const slices = pack.omitted ? slicePacks(records) : [pack]
+        if (input.slice !== undefined) {
+          const one = slices[input.slice - 1]
+          if (!one) throw new Error(`There are ${slices.length} slices; ask for 1 to ${slices.length}.`)
+          return { ok: true, areas, slice: input.slice, slices: slices.length, items: one.included, how_to_write_findings: FINDINGS_SYSTEM, evidence: one.text, note: UNTRUSTED }
+        }
+        return { ok: true, areas, items: pack.included, omitted: pack.omitted, slices: slices.length, how_to_write_findings: FINDINGS_SYSTEM, evidence: pack.text, note: UNTRUSTED }
       })
   )
 

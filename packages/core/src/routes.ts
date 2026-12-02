@@ -109,7 +109,7 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
       return {
         job: s.jobs.start('whathappened', `Explaining ${change.name}`, { change: id }, async ({ signal, update }) => {
           update('Reading the evidence and writing the explanation')
-          const result = await buildWhatHappened({ boards: s.boards, evidence: s.evidence, runner: s.model }, id, { findings: input.findings, signal })
+          const result = await buildWhatHappened({ boards: s.boards, evidence: s.evidence, runner: s.model }, id, { findings: input.findings, signal, onProgress: update })
           update(`Board ready: ${result.cited} cited cards, ${result.inferred} inferred`)
         })
       }

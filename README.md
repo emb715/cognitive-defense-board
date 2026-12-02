@@ -61,7 +61,10 @@ snapshots agents read.
    The timeline shows every record, by day and source, each with its citation.
 3. **Explain what happened.** First the board scans a snapshot of the code at the change's last
    commit for **code outside the change that depends on it**. Then one model call reads an evidence
-   pack where every item has a handle. The board follows the whiteboard test:
+   pack where every item has a handle. A change too long for one call is read in up to 6 time
+   slices (3 calls at once), each writing notes that cite the same handles, and one more call
+   merges the notes; a change bigger than that leaves its lowest-value records out and says how
+   many. The board follows the whiteboard test:
 
    | Question | On the board |
    |---|---|
@@ -74,10 +77,13 @@ snapshots agents read.
    Also:
    - **Sequences**: 1–3 key scenarios walked step by step, each step at the line of code that does
      it. The model names the file and function; the board finds the line in the code at the
-     change's last commit, so a step can't cite code that isn't there. Steps it can't find say so.
+     change's last commit, so a step can't cite code that isn't there. It reads loose names
+     (`AdminCommand::GlobalQuestDate { now }`), legacy names ported to snake_case and message ids,
+     but never plain prose. Steps it can't find say so.
    - **A decision log**: what was asked for (by you, a reviewer or the plan), which decisions serve
      each request, and which ones the agent made on its own initiative.
-   - a summary, the **change map** (areas by churn, joined where they changed together), **system
+   - a summary, the **change map** (areas by churn; "uses (N imports)" arrows where one changed area
+   imports another, cited at the import line, and "changed together" where they only share commits), **system
    impact** (the scanned dependents, cited at file:line, then what they mean), risks and loose ends,
    **plan vs. actual**, and a **timeline**. **Explain again** rebuilds the same board in one undo step,
    keeping your own notes and drills.
@@ -176,7 +182,7 @@ the board's side: the chat does the thinking.
 | `board_export` | Markdown, CSV or HTML |
 | `sessions_list`, `transcript_add` | Find Claude Code sessions; keep a pasted transcript |
 | `change_create`, `change_list`, `change_collect`, `change_timeline` | Describe finished work, collect and read its evidence |
-| `whathappened_evidence`, `whathappened_write` | The chat reads the evidence pack and writes the cited board itself |
+| `whathappened_evidence`, `whathappened_write` | The chat reads the evidence pack (a long change slice by slice, with `slice: 1, 2, …`) and writes the cited board itself |
 | `change_stack` | A change's PRs in dependency order, with each PR's child change and board and the overview board |
 | `defense_status` | Readiness and where each area stands |
 
