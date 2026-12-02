@@ -182,12 +182,12 @@ export function FrameNode({ id, data, selected }: NodeProps<ItemNode>) {
 }
 
 const ROLE_LABEL: Partial<Record<CardRole, string>> = {
-  overview: 'How it works', impact: 'Impact', data: 'Data structure', boundary: 'Trust boundary', failure: 'Failure mode',
+  overview: 'How it works', sequence: 'Sequence', requirement: 'Asked for', impact: 'Impact', data: 'Data structure', boundary: 'Trust boundary', failure: 'Failure mode',
   area: 'Area', decision: 'Decision', invariant: 'Invariant', risk: 'Risk', loose_end: 'Loose end', follow_up: 'Follow-up',
   plan: 'Plan vs. actual', timeline: 'Timeline', summary: 'Summary', study: 'Study', answer: 'Answer', brief: 'Brief'
 }
 /** Findings must show their evidence; a finding with none says so. Delivered results cite inside their text. */
-const CITED_ROLES = new Set<CardRole>(['overview', 'impact', 'data', 'boundary', 'failure', 'area', 'decision', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'summary', 'study'])
+const CITED_ROLES = new Set<CardRole>(['overview', 'sequence', 'requirement', 'impact', 'data', 'boundary', 'failure', 'area', 'decision', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'summary', 'study'])
 const STATUS_LABEL = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" } as const
 
 export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {

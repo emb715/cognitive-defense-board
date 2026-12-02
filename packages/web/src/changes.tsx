@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { api, type BoardSummary, type ChangeScope, type ChangeSummary, type Job, type SessionSummary, type TimelineRecord, type Work } from './api.ts'
+import { api, type BoardSummary, type ChangeScope, type ChangeSummary, type Job, type SessionSummary, type Stack, type StackPr, type TimelineRecord, type Work } from './api.ts'
 import { JobStrip } from './jobs.tsx'
 
 const SOURCES = [
@@ -202,10 +202,13 @@ export function ChangePage({ id, refreshKey, onOpenBoard, onError }: { id: strin
   const [sources, setSources] = useState<Set<string>>(new Set())
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<Set<string>>(new Set())
+  const [stack, setStack] = useState<(Stack & { prs: StackPr[] }) | null>(null)
 
   const load = useCallback(async () => {
     try {
       setState(await api.change(id))
+      // Best effort: the page works without the stack.
+      setStack(await api.stack(id).catch(() => null))
       const page = await api.timeline(id, { source: [...sources], q: query, limit: 300 })
       setRecords(page.records)
       setTotal(page.total)
@@ -270,7 +273,14 @@ export function ChangePage({ id, refreshKey, onOpenBoard, onError }: { id: strin
             {running('whathappened') ? 'Explaining…' : change.board ? 'Explain again' : 'Explain what happened'}
           </button>
           {change.board && <button className="btn" onClick={() => onOpenBoard(change.board!)}>Open board</button>}
+          {stack && stack.prs.length >= 2 && (
+            <button className="btn" disabled={running('stack')} title="One child board per PR, in dependency order, plus an overview" onClick={() => void start(() => api.explainStack(id))}>
+              {running('stack') ? 'Explaining each PR…' : `Explain each PR (${stack.prs.length} model calls)`}
+            </button>
+          )}
         </div>
+
+        {stack && stack.children.length > 0 && <StackList stack={stack} onOpenBoard={onOpenBoard} />}
 
         {change.collectedAt ? (
           <p className="panel-note">
@@ -328,6 +338,36 @@ export function ChangePage({ id, refreshKey, onOpenBoard, onError }: { id: strin
         </section>
       </div>
     </div>
+  )
+}
+
+/** The PRs of a stack in order, each with its board and change page, and the overview board. */
+function StackList({ stack, onOpenBoard }: { stack: Stack & { prs: StackPr[] }; onOpenBoard: (id: string) => void }) {
+  return (
+    <section aria-label="PR stack">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)' }}>
+        <h2 style={{ flex: 1 }}>PR stack</h2>
+        {stack.board && <button className="btn" data-size="sm" onClick={() => onOpenBoard(stack.board!)}>Open overview</button>}
+      </div>
+      {stack.children.map((c, i) => {
+        const pr = stack.prs.find(p => p.number === c.pr)
+        return (
+          <div key={c.change} className="proposal">
+            <span className="proposal-summary">{i + 1}. {c.name}</span>
+            {pr && (
+              <span className="scope-line">
+                <span className="chip">{pr.base ?? '?'} → {pr.head ?? '?'}</span>
+                {pr.mergedAt && <span className="chip">merged {pr.mergedAt.slice(0, 10)}</span>}
+              </span>
+            )}
+            <span className="proposal-actions">
+              {c.board ? <button className="btn" data-size="sm" onClick={() => onOpenBoard(c.board!)}>Open board</button> : <span className="proposal-why">No board yet</span>}
+              <a className="btn" data-size="sm" href={`#/change/${c.change}`}>Change page</a>
+            </span>
+          </div>
+        )
+      })}
+    </section>
   )
 }
 

@@ -27,7 +27,7 @@ describe('MCP tools', () => {
     const { client } = await connect()
     const { tools } = await client.listTools()
     assert.deepEqual(tools.map(t => t.name).sort(), [
-      'board_create', 'board_export', 'board_list', 'board_propose', 'board_read', 'change_collect', 'change_create', 'change_list',
+      'board_create', 'board_export', 'board_list', 'board_propose', 'board_read', 'change_collect', 'change_create', 'change_list', 'change_stack',
       'change_timeline', 'defense_status', 'sessions_list', 'transcript_add', 'whathappened_evidence', 'whathappened_write'
     ])
   })

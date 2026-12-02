@@ -9,6 +9,7 @@ import { changeMap, episodes, type ChangeMap, type Episode } from './analyze.ts'
 import { normalizeFindings, synthesize, type Findings } from './findings.ts'
 import { buildPack, type EvidencePack } from './pack.ts'
 import { dependentsOf, type ImpactCard } from './dependents.ts'
+import { anchorSequences } from './anchors.ts'
 import { dataHome } from '../db.ts'
 
 type Placed = ItemData & { id: string }
@@ -93,7 +94,7 @@ const orNot = (text: string) => text || 'not recorded'
 
 /** The section titles a build owns, so "Explain again" can replace them and nothing else. */
 export const SECTION_TITLES = [
-  'Summary', 'How it works', 'Change map', 'System impact', 'Decisions', 'Data structures', 'Trust boundaries',
+  'Summary', 'How it works', 'Sequences', 'What was asked for', 'Change map', 'System impact', 'Decisions', 'Data structures', 'Trust boundaries',
   'Failure modes', 'Invariants and contracts', 'Risks, loose ends and follow-ups', 'Plan vs. actual', 'Timeline', 'Study cards'
 ]
 
@@ -137,6 +138,22 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
     below(s)
   }
 
+  // Walk-throughs: each scenario step by step, each step at the line of code that does it.
+  if (findings.sequences.length) {
+    const cards: Card[] = findings.sequences.map(seq => ({
+      title: seq.title,
+      body: [
+        seq.trigger ? `Starts when: ${seq.trigger}` : '',
+        ...seq.steps.map((st, i) => `${i + 1}. ${st.from} → ${st.to}: ${st.label}${st.anchored ? ` (${st.path}:${st.line})` : st.path ? ` (${st.path}, line not found)` : ''}`)
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      role: 'sequence',
+      evidence: [...new Set([...seq.steps.flatMap(st => st.evidence), ...seq.evidence])]
+    }))
+    below(place(section('Sequences', 'blue', cards, 2, 0, y)))
+  }
+
   if (map.areas.length) {
     const areas = place(section(`Change map${map.otherFiles ? ` (and ${plural(map.otherFiles, 'file')} elsewhere)` : ''}`, 'blue', areaCards(map, findings), 4, 0, y))
     for (const c of map.connections) {
@@ -154,7 +171,15 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
   ]
   if (impact.length) below(place(section('System impact', 'peach', impact, 3, 0, y)))
 
+  // The decision log: what was asked for, then each decision says which of it it serves.
+  if (findings.requirements.length) {
+    const by = { person: 'You asked', reviewer: 'A reviewer asked', plan: 'The plan said' } as const
+    below(place(section('What was asked for', 'yellow', findings.requirements.map(q => ({ title: `${q.id} · ${by[q.by]}`, body: q.text, role: 'requirement' as const, evidence: q.evidence })), 3, 0, y)))
+  }
+
   if (findings.decisions.length) {
+    const serves = (d: Findings['decisions'][number]) =>
+      findings.requirements.length === 0 ? '' : d.serves.length ? `Serves: ${d.serves.join(', ')}` : 'Serves: nothing that was asked for. The agent decided this on its own.'
     const cards: Card[] = findings.decisions.map(d => ({
       title: d.title,
       body: [
@@ -162,8 +187,11 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
         `Options: ${d.alternatives.length ? d.alternatives.join('; ') : 'no alternatives recorded'}`,
         `Why it won: ${orNot(d.why)}`,
         `Trade-offs: ${d.tradeoffs.length ? d.tradeoffs.join('; ') : 'none recorded'}`,
+        serves(d),
         OWNER_LABEL[d.owner]
-      ].join('\n'),
+      ]
+        .filter(Boolean)
+        .join('\n'),
       role: 'decision',
       area: d.area,
       evidence: d.evidence
@@ -223,7 +251,7 @@ export function packFor(evidence: EvidenceStore, changeId: string): { pack: Evid
   return { pack: buildPack(records), areas: map.areas.map(a => a.name), map, records }
 }
 
-const BUILT_ROLES = new Set(['summary', 'overview', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study'])
+const BUILT_ROLES = new Set(['summary', 'overview', 'sequence', 'requirement', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study'])
 
 /** Items a previous build placed: its sections, finding cards, their arrows, and the title. The person's own items stay. */
 export function builtItems(board: Board): string[] {
@@ -256,6 +284,7 @@ export async function buildWhatHappened(
   if (options.findings !== undefined) findings = normalizeFindings(options.findings, pack, areas)
   else if (deps.runner) findings = await synthesize(deps.runner, pack, areas, change.name, { dependents: dependents?.prompt || undefined, signal: options.signal })
   else throw new Error('No findings and no model to write them.')
+  findings.sequences = await anchorSequences(deps.evidence, change, records, findings.sequences, deps.home ?? dataHome()).catch(() => findings.sequences)
   const items = layoutWhatHappened(change.name, map, episodes(records), findings, dependents?.cards ?? [])
 
   let board: Board

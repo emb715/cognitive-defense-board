@@ -5,7 +5,9 @@ import type { Citation } from '../../core/src/evidence/provenance.ts'
 import type { Change as Work, ChangeSummary } from '../../core/src/evidence/store.ts'
 import type { ChangeScope, EvidenceRecord } from '../../core/src/evidence/types.ts'
 import type { Board, Change, Layout, Proposal } from '../../core/src/types.ts'
+import type { Stack, StackPr } from '../../core/src/whathappened/stack.ts'
 
+export type { Stack, StackPr }
 export type { AnswerKey, AreaStanding, QuestionStanding, ChangeScope, ChangeSummary, Citation, Grade, Job, Question, Work }
 export type CitationInfo = Citation & { title: string; kind: string; source: string; at: number; text: string; redactions: number }
 export type TimelineRecord = EvidenceRecord & { citation: Citation; redactions: number }
@@ -78,6 +80,8 @@ export const api = {
     return call<{ total: number; records: TimelineRecord[] }>(`/changes/${id}/timeline?${params}`)
   },
   whatHappened: (id: string) => post<{ job: Job }>(`/changes/${id}/what-happened`, {}).then(r => r.job),
+  stack: (id: string) => call<Stack & { prs: StackPr[] }>(`/changes/${id}/stack`),
+  explainStack: (id: string) => post<{ job: Job }>(`/changes/${id}/stack`).then(r => r.job),
   sessions: (repo?: string, since?: string, until?: string) => {
     const params = new URLSearchParams()
     if (repo) params.set('repo', repo)

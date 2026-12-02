@@ -23,6 +23,7 @@ export type RecordKind =
   | 'session_tool' // a tool the assistant used: which file it edited, which command it ran
   | 'plan_item' // a note, action or section of a plan board
   | 'dependent' // code outside the change, at its last commit, that uses something the change touched
+  | 'code' // one line of code at the change's last commit that a finding points at (a sequence step's call site)
 
 /** Where a record came from, precisely enough to open it again. */
 export type EvidenceRef =

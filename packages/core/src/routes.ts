@@ -14,6 +14,7 @@ import type { Services } from './services.ts'
 import { NotFound } from './store.ts'
 import type { Board } from './types.ts'
 import { allRecords, buildWhatHappened } from './whathappened/build.ts'
+import { explainStack, prsOf, stackOf, stackOrder } from './whathappened/stack.ts'
 
 /** A response that is a file to save rather than JSON. */
 export type FileReply = { file: { name: string; type: string; body: string } }
@@ -110,6 +111,18 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
           update('Reading the evidence and writing the explanation')
           const result = await buildWhatHappened({ boards: s.boards, evidence: s.evidence, runner: s.model }, id, { findings: input.findings, signal })
           update(`Board ready: ${result.cited} cited cards, ${result.inferred} inferred`)
+        })
+      }
+    }
+    if (b === 'stack' && method === 'GET') return { ...stackOf(s.evidence, id), prs: stackOrder(prsOf(s.evidence, id)) }
+    if (b === 'stack' && method === 'POST') {
+      const change = s.evidence.change(id)
+      if (s.jobs.list({ change: id }).some(j => j.state === 'running' && j.kind === 'stack')) throw new InvalidChange('Already explaining this stack.')
+      if (prsOf(s.evidence, id).length < 2) throw new InvalidChange('A PR stack needs at least two PRs collected on this change.')
+      return {
+        job: s.jobs.start('stack', `Explaining each PR of ${change.name}`, { change: id }, async ({ signal, update }) => {
+          const stack = await explainStack({ boards: s.boards, evidence: s.evidence, runner: s.model, run: s.run, projectsDir: s.projectsDir, adapters: s.adapters }, id, { signal, onProgress: update })
+          update(`${stack.children.length} PR boards and the overview ready`)
         })
       }
     }

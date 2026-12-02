@@ -31,6 +31,9 @@ export type AnswerItem = {
   latest?: { answer: string; grade: Grade; at: number }
 }
 export type AnswerSection = QuestionStanding & { names: string; redFlag: string; items: AnswerItem[] }
+export type SequenceStep = { n: number; from: string; to: string; label: string; path?: string; line?: number; code?: Cited }
+export type SequenceView = { title: string; trigger: string; steps: SequenceStep[]; evidence: Cited[]; question?: string; latest?: AnswerItem['latest'] }
+export type RequirementView = { id: string; by: string; text: string; evidence: Cited[]; decisions: string[] }
 export type Diagram = { parts: Array<{ id: string; name: string; does: string }>; flows: Array<{ from: string; to: string; label: string }>; summary: string; evidence: Cited[] }
 
 export type AnswerKey = {
@@ -39,6 +42,10 @@ export type AnswerKey = {
   readiness: number
   summary: { text: string; evidence: Cited[] }
   diagram: Diagram | null
+  sequences: SequenceView[]
+  requirements: RequirementView[]
+  /** Decisions that serve nothing that was asked for: the agent's own initiative. */
+  unasked: string[]
   five: AnswerSection[]
   areas: AreaStanding[]
   impact: AnswerItem[]
@@ -104,7 +111,7 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
           kind: r.kind,
           source: r.source,
           at: r.at,
-          quote: session || r.kind === 'pr_comment' || r.kind === 'review' ? r.text.replace(/\s+/g, ' ').slice(0, 320) : r.kind === 'dependent' ? r.text : undefined,
+          quote: session || r.kind === 'pr_comment' || r.kind === 'review' ? r.text.replace(/\s+/g, ' ').slice(0, 320) : r.kind === 'dependent' || r.kind === 'code' ? r.text : undefined,
           speaker: session ? (role === 'user' ? 'you' : role === 'assistant' ? 'Claude' : 'unknown') : r.kind === 'pr_comment' || r.kind === 'review' ? 'reviewer' : undefined,
           studied: studied.has(r.id)
         }
@@ -163,6 +170,34 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
     return { ...standing, names: RUBRIC[kind].names, redFlag: RUBRIC[kind].redFlag, items }
   })
 
+  // Sequences: steps read back from the card, each matched to its code anchor.
+  const sequences: SequenceView[] = cards
+    .filter(c => c.role === 'sequence')
+    .map(c => {
+      const ev = citeAll(c.evidence)
+      const steps: SequenceStep[] = []
+      let trigger = ''
+      for (const line of c.body.split('\n')) {
+        if (line.startsWith('Starts when: ')) trigger = line.slice(13)
+        const m = /^(\d+)\. (.+?) → (.+?): (.*?)(?: \(([^()]+?):(\d+)\)| \(([^()]+), line not found\))?$/.exec(line)
+        if (!m) continue
+        const path = m[5] ?? m[7]
+        const at = m[6] ? Number(m[6]) : undefined
+        steps.push({ n: Number(m[1]), from: m[2]!, to: m[3]!, label: m[4]!, path, line: at, code: path && at ? ev.find(e => e.kind === 'code' && e.id.endsWith(`:${path}:${at}`)) : undefined })
+      }
+      const q = questionFor(c, 'data_flow')
+      return { title: c.title, trigger, steps, evidence: ev.filter(e => e.kind !== 'code'), question: q?.prompt, latest: latestFor(c) }
+    })
+
+  const decisionCards = cards.filter(c => c.role === 'decision')
+  const requirements: RequirementView[] = cards
+    .filter(c => c.role === 'requirement')
+    .map(c => {
+      const [id, ...by] = c.title.split(' · ')
+      return { id: id!, by: by.join(' · '), text: c.body, evidence: citeAll(c.evidence), decisions: decisionCards.filter(d => (fieldsOf(d.body).Serves ?? '').split(/,\s*/).includes(id!)).map(d => d.title) }
+    })
+  const unasked = requirements.length ? decisionCards.filter(d => /^nothing that was asked for/i.test(fieldsOf(d.body).Serves ?? '')).map(d => d.title) : []
+
   const studyIds = [...new Set(cards.filter(c => c.role === 'study').flatMap(c => c.evidence ?? []))]
   const study = citeAll(studyIds)
   const map = changeMap(records)
@@ -173,6 +208,9 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
     readiness: DefenseStore.readiness(defense.standings(change.id, board), standings),
     summary: { text: summary?.body ?? '', evidence: citeAll(summary?.evidence) },
     diagram,
+    sequences,
+    requirements,
+    unasked,
     five,
     areas: defense.standings(change.id, board),
     impact: cards.filter(c => c.role === 'impact').map(c => item(c)),

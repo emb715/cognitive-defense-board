@@ -44,6 +44,7 @@ function priority(r: EvidenceRecord): number {
     case 'file_change':
     case 'blame':
     case 'dependent':
+    case 'code':
       return 3
     default:
       return 5
@@ -87,6 +88,8 @@ function render(r: EvidenceRecord, handle: string, patchBudget: { left: number }
       return `${head} Ref ${r.title}`
     case 'dependent':
       return `${head} Depends on the change: ${r.title}${r.text ? ` — ${r.text}` : ''}`
+    case 'code':
+      return `${head} Code ${r.title}: ${r.text}`
   }
 }
 

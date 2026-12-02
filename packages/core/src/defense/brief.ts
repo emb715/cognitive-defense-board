@@ -1,4 +1,4 @@
-import type { AnswerItem, AnswerKey, AnswerSection, Cited, Diagram } from './answers.ts'
+import type { AnswerItem, AnswerKey, AnswerSection, Cited, Diagram, SequenceView } from './answers.ts'
 
 /**
  * The defense brief: one page to read before a review. Where you stand on the whiteboard test,
@@ -133,6 +133,57 @@ export function diagramSvg(d: Diagram): string {
   return `<svg class="diagram" viewBox="0 0 ${width} ${height}" role="img" aria-label="How it works: ${d.parts.length} parts and ${d.flows.length} flows"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrowhead"/></marker></defs>${edges}${nodes}</svg>`
 }
 
+/** A sequence diagram: one lifeline per part, one numbered arrow per step, labels linking to the code. */
+export function sequenceSvg(seq: SequenceView): string {
+  const actors: string[] = []
+  for (const st of seq.steps) for (const a of [st.from, st.to]) if (!actors.includes(a)) actors.push(a)
+  const COL = 170
+  const TOP = 56
+  const ROW = 46
+  const width = 40 + actors.length * COL
+  const height = TOP + seq.steps.length * ROW + 30
+  const x = (a: string) => 20 + actors.indexOf(a) * COL + COL / 2
+  const heads = actors
+    .map(a => `<g class="actor"><rect x="${x(a) - COL / 2 + 8}" y="8" width="${COL - 16}" height="32" rx="8"/><text x="${x(a)}" y="29" text-anchor="middle">${esc(a.length > 20 ? `${a.slice(0, 19)}…` : a)}<title>${esc(a)}</title></text></g><line class="lifeline" x1="${x(a)}" y1="40" x2="${x(a)}" y2="${height - 10}"/>`)
+    .join('')
+  const steps = seq.steps
+    .map((st, i) => {
+      const y = TOP + i * ROW + 18
+      const x1 = x(st.from)
+      const x2 = x(st.to)
+      const label = `${st.n}. ${st.label.length > 34 ? `${st.label.slice(0, 33)}…` : st.label}`
+      const text = `<text class="step-label" x="${(x1 + x2) / 2 + (x1 === x2 ? 40 : 0)}" y="${y - 6}" text-anchor="middle">${esc(label)}<title>${esc(`${st.n}. ${st.label}${st.path ? ` (${st.path}${st.line ? `:${st.line}` : ''})` : ''}`)}</title></text>`
+      const linked = st.code?.href?.startsWith('https://') ? `<a href="${esc(st.code.href)}">${text}</a>` : text
+      const arrow = x1 === x2 ? `<path class="step" d="M${x1} ${y} h30 v14 h-26" marker-end="url(#seq-arrow)"/>` : `<line class="step" x1="${x1}" y1="${y}" x2="${x2 + (x2 > x1 ? -4 : 4)}" y2="${y}" marker-end="url(#seq-arrow)"/>`
+      return `${arrow}${linked}`
+    })
+    .join('')
+  return `<svg class="sequence" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(seq.title)}: ${seq.steps.length} steps"><defs><marker id="seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrowhead"/></marker></defs>${heads}${steps}</svg>`
+}
+
+function sequences(key: AnswerKey): string {
+  if (!key.sequences.length) return ''
+  return key.sequences
+    .map(seq => `<div class="walk"><h3>${esc(seq.title)}</h3>${seq.trigger ? `<p class="muted">Starts when ${esc(seq.trigger)}</p>` : ''}${sequenceSvg(seq)}
+<ol class="steps">${seq.steps
+      .map(
+        st => `<li><strong>${esc(st.from)}</strong> → <strong>${esc(st.to)}</strong>: ${esc(st.label)}${
+          st.code ? ` <a class="cite" href="${esc(st.code.href ?? '#')}" rel="noreferrer noopener">${esc(st.code.label)}</a><code class="line">${esc(st.code.quote ?? st.code.title)}</code>` : st.path ? ` <span class="cite inferred" title="The line was not found in the code at the change's last commit">${esc(st.path)}: line not found</span>` : ''
+        }</li>`
+      )
+      .join('')}</ol>${cites(seq.evidence, false)}${seq.question || seq.latest ? yours({ title: seq.title, fields: {}, body: '', evidence: [], inferred: false, prompt: seq.question, latest: seq.latest }) : ''}</div>`)
+    .join('')
+}
+
+function decisionLog(key: AnswerKey): string {
+  if (!key.requirements.length) return ''
+  return `<h3 class="sub">What was asked for, and what answered it</h3><table class="log"><thead><tr><th></th><th>Asked for</th><th>Decisions that serve it</th></tr></thead><tbody>${key.requirements
+    .map(q => `<tr><td><strong>${esc(q.id)}</strong><br><span class="muted">${esc(q.by)}</span></td><td>${esc(q.text)}${cites(q.evidence, q.evidence.length === 0)}</td><td>${q.decisions.length ? q.decisions.map(d => esc(d)).join('<br>') : '<span class="muted">none</span>'}</td></tr>`)
+    .join('')}</tbody></table>${
+    key.unasked.length ? `<div class="own-initiative"><strong>Decided on the agent's own initiative</strong> (nothing asked for this):<ul>${key.unasked.map(d => `<li>${esc(d)}</li>`).join('')}</ul></div>` : ''
+  }<h3 class="sub">Each decision</h3>`
+}
+
 function sectionHead(s: AnswerSection, n: number): string {
   return `<header class="q-head"><span class="q-num">${n}</span><h2>${esc(s.ask)}</h2><span class="status ${s.status}">${s.available ? STATUS[s.status] : 'Not on the board'}</span>${s.asked ? `<span class="muted">${pct(s.score)} over ${s.asked} answer${s.asked === 1 ? '' : 's'}</span>` : ''}</header>
 <p class="rubric"><span>A confident answer names</span> ${esc(s.names)}. <span class="flag">Red flag:</span> ${esc(s.redFlag)}.</p>`
@@ -148,7 +199,7 @@ function howItWorks(s: AnswerSection, key: AnswerKey): string {
       return `<li><strong>${name(f.from)}</strong> → <strong>${name(f.to)}</strong>${f.label ? `: ${esc(f.label)}` : ''}</li>`
     })
     .join('')}</ol>
-${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${cites(d.evidence, d.evidence.length === 0)}${s.items.map(yours).join('')}`
+${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${cites(d.evidence, d.evidence.length === 0)}${s.items.map(yours).join('')}${sequences(key)}`
 }
 
 function decisions(s: AnswerSection): string {
@@ -156,6 +207,7 @@ function decisions(s: AnswerSection): string {
     .map(i => {
       const f = i.fields
       const options = (f.Options ?? f.Considered ?? '').split(';').map(x => x.trim()).filter(x => x && !/no alternatives recorded/i.test(x))
+      const serves = i.fields.Serves ? `<p class="serves${/^nothing/i.test(i.fields.Serves) ? ' none' : ''}">${/^nothing/i.test(i.fields.Serves) ? 'Serves nothing that was asked for' : `Serves ${esc(i.fields.Serves)}`}</p>` : ''
       const owner =
         i.owner === 'agent'
           ? '<p class="owner agent">Red flag: the agent picked it. No person gave this reason; make it yours or revisit it.</p>'
@@ -169,7 +221,7 @@ function decisions(s: AnswerSection): string {
 <dt>Over</dt><dd>${options.length ? options.map(o => `<s>${esc(o)}</s>`).join('<br>') : '<span class="muted">no alternatives recorded</span>'}</dd>
 <dt>Because</dt><dd>${esc(f['Why it won'] ?? f.Why ?? 'not recorded')}</dd>
 <dt>Cost</dt><dd>${esc(f['Trade-offs'] ?? 'none recorded')}</dd></dl>
-${owner}${quotes(i.evidence)}${cites(i.evidence, i.inferred)}${yours(i)}</article>`
+${serves}${owner}${quotes(i.evidence)}${cites(i.evidence, i.inferred)}${yours(i)}</article>`
     })
     .join('')}</div>`
 }
@@ -186,7 +238,7 @@ function section(s: AnswerSection, n: number, key: AnswerKey): string {
   const f = (name: string, alt?: string) => (i: AnswerItem) => esc(i.fields[name] ?? (alt ? i.fields[alt] : '') ?? '') || '<span class="muted">not recorded</span>'
   if (!s.items.length && s.kind !== 'how_it_works') body = '<p class="muted">Nothing on the board answers this yet. Explain the change again, or add the evidence (sessions, transcripts) that holds the answer.</p>'
   else if (s.kind === 'how_it_works') body = howItWorks(s, key)
-  else if (s.kind === 'why_not') body = decisions(s)
+  else if (s.kind === 'why_not') body = decisionLog(key) + decisions(s)
   else if (s.kind === 'hostile')
     body = table(s.items, [
       ['If this is hostile', i => esc(i.title.replace(/^If\s+/i, '').replace(/\s+is hostile$/i, ''))],
@@ -339,6 +391,15 @@ export function toBriefMarkdown(key: AnswerKey): string {
   out.push('| Question | Status |', '|---|---|', ...key.five.map(s => `| ${s.ask} | ${s.available ? STATUS[s.status] : 'Not on the board'} |`), '')
   key.five.forEach((s, n) => {
     out.push(`## ${n + 1}. ${s.ask}`, '', `_A confident answer names ${s.names}. Red flag: ${s.redFlag}._`, '')
+    if (s.kind === 'why_not' && key.requirements.length) {
+      out.push('**What was asked for, and what answered it**', '', ...key.requirements.map(q => `- **${q.id}** (${q.by}): ${q.text} → ${q.decisions.length ? q.decisions.join('; ') : '_nothing_'}`), '')
+      if (key.unasked.length) out.push(`**Decided on the agent's own initiative:** ${key.unasked.join('; ')}`, '')
+    }
+    if (s.kind === 'how_it_works' && key.sequences.length) {
+      for (const seq of key.sequences) {
+        out.push(`**${seq.title}**${seq.trigger ? ` (starts when ${seq.trigger})` : ''}`, '', ...seq.steps.map(st => `${st.n}. ${st.from} → ${st.to}: ${st.label}${st.code ? ` (${link(st.code)})` : ''}`), '')
+      }
+    }
     if (s.kind === 'how_it_works' && key.diagram) {
       const name = (id: string) => key.diagram!.parts.find(p => p.id === id)?.name ?? id
       out.push(...key.diagram.parts.map(p => `- **${p.name}**: ${p.does}`), '', ...key.diagram.flows.map((f, i) => `${i + 1}. ${name(f.from)} → ${name(f.to)}${f.label ? `: ${f.label}` : ''}`), '', key.diagram.summary, '')
@@ -407,6 +468,21 @@ section { display: flex; flex-direction: column; gap: 12px; padding: 22px; backg
 .badge circle { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
 .badge text { font-size: 11px; font-weight: 700; fill: var(--surface); }
 .flows { margin: 0; padding-left: 22px; font-size: 14px; }
+.walk { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px dashed var(--line); }
+.sequence { width: 100%; height: auto; }
+.actor rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+.actor text { font-size: 12px; font-weight: 700; fill: var(--ink); }
+.lifeline { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.step { fill: none; stroke: var(--accent); stroke-width: 1.8; }
+.step-label { font-size: 11.5px; fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+a .step-label { fill: var(--accent); text-decoration: underline; }
+.steps { margin: 0; padding-left: 22px; font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+.steps .line { display: block; margin-top: 2px; padding: 2px 8px; font: 12px ui-monospace, monospace; color: var(--ink-2); background: var(--surface-2); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.log td { border-bottom: 1px solid var(--line); padding: 10px 8px; }
+.own-initiative { margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.own-initiative ul { margin: 6px 0 0; padding-left: 20px; }
+.serves { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
+.serves.none { color: var(--warn); font-weight: 600; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .card { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .card.defended { border-left: 4px solid var(--ok); } .card.shaky { border-left: 4px solid var(--warn); } .card.cant_explain { border-left: 4px solid var(--bad); }

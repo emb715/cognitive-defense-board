@@ -14,10 +14,16 @@ export type Finding = { evidence: string[]; inferred: boolean }
 export type Part = Finding & { name: string; does: string; area?: string }
 export type Flow = Finding & { from: string; to: string; carries: string }
 export type Overview = Finding & { summary: string; parts: Part[]; flows: Flow[] }
+/** One step of a sequence: who calls whom with what, and the call site in the code. */
+export type Step = Finding & { from: string; to: string; label: string; style: 'call' | 'return' | 'async'; path?: string; symbol?: string; line?: number; anchored?: boolean }
+/** A walk-through of one scenario, step by step, each step anchored to the line that does it. */
+export type Sequence = Finding & { title: string; trigger: string; steps: Step[] }
+/** What the person (or a reviewer, or the plan) asked for. Decisions say which ones they serve. */
+export type Requirement = Finding & { id: string; text: string; by: 'person' | 'reviewer' | 'plan' }
 export type Impact = Finding & { area: string; how: string }
 /** Whose reason a decision rests on. "agent": the assistant proposed and justified it; nobody else gave a reason. */
 export type Owner = 'person' | 'agent' | 'reviewer' | 'unclear'
-export type Decision = Finding & { title: string; decided: string; alternatives: string[]; why: string; tradeoffs: string[]; owner: Owner; area?: string }
+export type Decision = Finding & { title: string; decided: string; alternatives: string[]; why: string; tradeoffs: string[]; owner: Owner; area?: string; serves: string[] }
 export type DataStructure = Finding & { name: string; shape: string; readWrite: string; cost: string; why: string; area?: string }
 export type Boundary = Finding & { actor: string; canReach: string; check: string; gap: string; area?: string }
 export type FailureMode = Finding & { mode: string; userSees: string; signal: string; area?: string }
@@ -30,6 +36,8 @@ export type Findings = {
   summary: string
   summaryEvidence: string[]
   overview: Overview
+  sequences: Sequence[]
+  requirements: Requirement[]
   impact: Impact[]
   areas: AreaNote[]
   decisions: Decision[]
@@ -55,9 +63,11 @@ Reply with ONE JSON object and nothing else:
    "flows": [{"from": "<part name>", "to": "<part name>", "carries": "what moves along this arrow (data, a call, an event)", "evidence": ["E.."]}],
    "evidence": ["E.."]
  },
+ "sequences": [{"title": "the scenario, e.g. 'A player hands in a global quest'", "trigger": "what starts it", "steps": [{"from": "<part name>", "to": "<part name>", "label": "the call or message, e.g. finish_global_quest(contributions)", "style": "call" | "return" | "async", "path": "repo-relative file where this step happens", "symbol": "the function or method that makes or receives the call", "line": number or null, "evidence": ["E.."]}], "evidence": ["E.."]}],
+ "requirements": [{"id": "R1", "text": "what was asked for, in the asker's words where possible", "by": "person" | "reviewer" | "plan", "evidence": ["E.."]}],
  "impact": [{"area": "<area>", "how": "what else in the system this change affects or now depends on, and how", "evidence": ["E.."]}],
  "areas": [{"name": "<area from AREAS>", "what_changed": "...", "before": "how it worked before, if the evidence shows it", "after": "how it works now", "evidence": ["E.."]}],
- "decisions": [{"title": "short", "decided": "what was decided (X)", "alternatives": ["what else was considered (Y), each as an option"], "why": "the one reason X won", "tradeoffs": ["what was accepted in exchange"], "owner": "person" | "agent" | "reviewer" | "unclear", "area": "<area>", "evidence": ["E.."]}],
+ "decisions": [{"title": "short", "decided": "what was decided (X)", "alternatives": ["what else was considered (Y), each as an option"], "why": "the one reason X won", "tradeoffs": ["what was accepted in exchange"], "owner": "person" | "agent" | "reviewer" | "unclear", "serves": ["R1", ...], "area": "<area>", "evidence": ["E.."]}],
  "data_structures": [{"name": "what it holds", "shape": "its shape (table, map, list, struct, queue, file...) and key fields", "read_write": "how it is read and written", "cost": "what it costs as the load grows", "why": "why this shape", "area": "<area>", "evidence": ["E.."]}],
  "boundaries": [{"actor": "who could be hostile (a player, a client, an admin, another service, a file on disk)", "can_reach": "what they can reach or send", "check": "the check that stops them, and where it is", "gap": "what is not checked, or empty", "area": "<area>", "evidence": ["E.."]}],
  "failures": [{"mode": "how it fails", "user_sees": "what the user sees when it does", "signal": "the log, metric, alert or symptom that tells you", "area": "<area>", "evidence": ["E.."]}],
@@ -70,6 +80,8 @@ Rules:
 - Cite. Every item lists the handles it rests on. Use only handles that appear in the pack.
 - Do not invent. If the evidence does not show alternatives, a reason, a check or a signal, write an empty list or "not recorded" and cite nothing for that part. An item with no evidence is allowed but will be labelled inferred; keep those few.
 - Overview: 3-8 parts and the flows between them, so the whole thing fits on one diagram. Parts are components, not files.
+- Sequences: 1-3 key scenarios walked step by step (4-12 steps each), using the overview's part names, so a person can answer "walk me through the data flow from A to B". For each step name the file (path) and the function (symbol) where it happens, taken from the diffs; give a line only if the diff shows it. The board looks the line up in the code, so prefer a correct symbol over a guessed line.
+- Requirements: what was actually asked for (a person's prompt, a PR's request, a review, the plan). 1-8, numbered R1, R2... Then each decision lists the requirements it serves; a decision that serves none was made on the agent's own initiative.
 - Decisions are choices someone made (an approach, a data shape, a library, a boundary), not tasks done. Prefer the ones a reviewer would ask about. 3-8 of them. Owner: "person" when a person's own message states or argues the reason; "reviewer" when it came from review; "agent" when only the assistant proposed and justified it and the person just went along (the red flag "the agent picked it"); "unclear" when the evidence does not say.
 - Data structures: the ones this change introduces or relies on most. 1-5.
 - Boundaries: every place untrusted input crosses into the change (network messages, commands, files, admin tools). Name the check and where it lives, or say there is none. 1-5.
@@ -125,10 +137,43 @@ export function normalizeFindings(raw: unknown, pack: EvidencePack, areaNames: s
     return { ...finding(x, pack), from: clean(x.from, 60), to: clean(x.to, 60), carries: clean(x.carries, 120) }
   }).filter(f => partNames.has(f.from.toLowerCase()) && partNames.has(f.to.toLowerCase()) && f.from.toLowerCase() !== f.to.toLowerCase())
 
+  const reqs = items('requirements')
+    .slice(0, 12)
+    .map((q, i) => ({ ...finding(q, pack), id: `R${i + 1}`, given: clean(q.id, 10).toUpperCase(), text: text(q.text, 400), by: (['person', 'reviewer', 'plan'].includes(String(q.by)) ? q.by : 'person') as Requirement['by'] }))
+    .filter(q => q.text)
+  // The model's own ids (R3) map to ours, renumbered in order.
+  const reqId = new Map(reqs.map(q => [q.given || q.id, q.id]))
+  const requirements: Requirement[] = reqs.map(({ given: _g, ...q }) => q)
+  const styles = ['call', 'return', 'async'] as const
+  const sequences: Sequence[] = items('sequences')
+    .slice(0, 4)
+    .map(q => ({
+      ...finding(q, pack),
+      title: clean(q.title, 120),
+      trigger: text(q.trigger, 300),
+      steps: (Array.isArray(q.steps) ? q.steps : []).slice(0, 16).map(st => {
+        const x = st as Record<string, unknown>
+        const line = Number(x.line)
+        return {
+          ...finding(x, pack),
+          from: clean(x.from, 60),
+          to: clean(x.to, 60),
+          label: clean(x.label, 160),
+          style: styles.includes(x.style as (typeof styles)[number]) ? (x.style as Step['style']) : 'call',
+          path: clean(x.path, 300).replace(/^\.?\//, '') || undefined,
+          symbol: clean(x.symbol, 120) || undefined,
+          line: Number.isInteger(line) && line > 0 ? line : undefined
+        }
+      }).filter(st => st.from && st.to && st.label)
+    }))
+    .filter(q => q.title && q.steps.length >= 2)
+
   return {
     summary: text(r.summary, 1200),
     summaryEvidence: resolve(r.summary_evidence ?? r.summaryEvidence, pack),
     overview: { ...finding(o, pack), summary: text(o.summary, 1000), parts, flows },
+    sequences,
+    requirements,
     impact: items('impact')
       .slice(0, 10)
       .map(i => ({ ...finding(i, pack), area: area(i.area) ?? 'elsewhere', how: text(i.how, 500) }))
@@ -147,7 +192,8 @@ export function normalizeFindings(raw: unknown, pack: EvidencePack, areaNames: s
         why: text(d.why, 600),
         tradeoffs: list(d.tradeoffs),
         owner: owners.includes(d.owner as Owner) ? (d.owner as Owner) : 'unclear',
-        area: area(d.area)
+        area: area(d.area),
+        serves: [...new Set((Array.isArray(d.serves) ? d.serves : []).map(x => reqId.get(clean(x, 10).toUpperCase())).filter((x): x is string => Boolean(x)))]
       }))
       .filter(d => d.title && d.decided),
     dataStructures: items('data_structures', 'dataStructures')

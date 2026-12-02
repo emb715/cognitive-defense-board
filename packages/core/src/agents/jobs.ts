@@ -1,6 +1,6 @@
 import { uid } from '../ids.ts'
 
-export type JobKind = 'hand' | 'ask' | 'group' | 'route' | 'plan' | 'collect' | 'whathappened' | 'grade'
+export type JobKind = 'hand' | 'ask' | 'group' | 'route' | 'plan' | 'collect' | 'whathappened' | 'stack' | 'grade'
 export type Job = {
   id: string
   kind: JobKind

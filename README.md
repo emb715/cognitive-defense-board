@@ -71,10 +71,20 @@ snapshots agents read.
    | What data structure, and why? | **Data structures**: shape, how it is read and written, what it costs as load grows, why |
    | Where does it fail? | **Failure modes** (what the user sees, the signal that tells you) beside **invariants** (what breaks if they stop holding) |
 
-   Also: a summary, the **change map** (areas by churn, joined where they changed together), **system
+   Also:
+   - **Sequences**: 1–3 key scenarios walked step by step, each step at the line of code that does
+     it. The model names the file and function; the board finds the line in the code at the
+     change's last commit, so a step can't cite code that isn't there. Steps it can't find say so.
+   - **A decision log**: what was asked for (by you, a reviewer or the plan), which decisions serve
+     each request, and which ones the agent made on its own initiative.
+   - a summary, the **change map** (areas by churn, joined where they changed together), **system
    impact** (the scanned dependents, cited at file:line, then what they mean), risks and loose ends,
    **plan vs. actual**, and a **timeline**. **Explain again** rebuilds the same board in one undo step,
    keeping your own notes and drills.
+
+4. **Explain each PR** (on a change with two or more PRs): one board per PR, in dependency order
+   (a PR built on another comes after it), under an overview board that joins them with "builds
+   on" arrows. One model call per PR.
 
    **Every card cites its evidence**: a commit and file:line (linked to GitHub at that commit), a PR
    or review comment URL, a session id and time, or a plan item. A card with none is labelled
@@ -167,6 +177,7 @@ the board's side: the chat does the thinking.
 | `sessions_list`, `transcript_add` | Find Claude Code sessions; keep a pasted transcript |
 | `change_create`, `change_list`, `change_collect`, `change_timeline` | Describe finished work, collect and read its evidence |
 | `whathappened_evidence`, `whathappened_write` | The chat reads the evidence pack and writes the cited board itself |
+| `change_stack` | A change's PRs in dependency order, with each PR's child change and board and the overview board |
 | `defense_status` | Readiness and where each area stands |
 
 Claude Code:

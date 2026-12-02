@@ -107,7 +107,7 @@ body { font: var(--text-md) / 1.4 var(--font); color: var(--ink); background: va
   height: 32px; padding: 0 var(--s-3);
   font: inherit; font-size: var(--text-sm); color: var(--ink);
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm);
-  cursor: pointer; white-space: nowrap;
+  cursor: pointer; white-space: nowrap; text-decoration: none;
 }
 .btn:hover:not(:disabled) { background: var(--surface-2); }
 .btn:focus-visible, .icon-btn:focus-visible, .field:focus-visible { outline: none; box-shadow: var(--ring); }

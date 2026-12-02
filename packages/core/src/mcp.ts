@@ -14,6 +14,7 @@ import { createServices, type Services } from './services.ts'
 import { BoardStore, NotFound } from './store.ts'
 import { allRecords, buildWhatHappened, packFor } from './whathappened/build.ts'
 import { FINDINGS_SYSTEM } from './whathappened/findings.ts'
+import { prsOf, stackOf, stackOrder } from './whathappened/stack.ts'
 import { LAYOUTS, NOTE_COLORS, type ProposalItemPayload } from './types.ts'
 
 const reply = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] })
@@ -255,9 +256,21 @@ export function createMcpServer(source: BoardStore | Services = createServices()
               evidence: z.array(z.string()).optional()
             })
             .optional(),
+          sequences: z
+            .array(
+              z.object({
+                title: z.string(),
+                trigger: z.string().optional(),
+                steps: z.array(z.object({ from: z.string(), to: z.string(), label: z.string(), style: z.enum(['call', 'return', 'async']).optional(), path: z.string().optional(), symbol: z.string().optional(), line: z.number().int().optional(), evidence: z.array(z.string()) })),
+                evidence: z.array(z.string()).optional()
+              })
+            )
+            .optional()
+            .describe('Walk-throughs, each step naming the file (path) and function (symbol) where it happens; the board finds the line.'),
+          requirements: z.array(z.object({ id: z.string(), text: z.string(), by: z.enum(['person', 'reviewer', 'plan']), evidence: z.array(z.string()) })).optional(),
           impact: z.array(z.object({ area: z.string(), how: z.string(), evidence: z.array(z.string()) })).optional(),
           decisions: z
-            .array(z.object({ title: z.string(), decided: z.string(), alternatives: z.array(z.string()), why: z.string(), tradeoffs: z.array(z.string()), owner: z.enum(['person', 'agent', 'reviewer', 'unclear']).optional(), area: z.string().optional(), evidence: z.array(z.string()) }))
+            .array(z.object({ title: z.string(), decided: z.string(), alternatives: z.array(z.string()), why: z.string(), tradeoffs: z.array(z.string()), owner: z.enum(['person', 'agent', 'reviewer', 'unclear']).optional(), serves: z.array(z.string()).optional(), area: z.string().optional(), evidence: z.array(z.string()) }))
             .optional(),
           data_structures: z.array(z.object({ name: z.string(), shape: z.string(), read_write: z.string(), cost: z.string(), why: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
           boundaries: z.array(z.object({ actor: z.string(), can_reach: z.string(), check: z.string(), gap: z.string().optional(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
@@ -272,6 +285,27 @@ export function createMcpServer(source: BoardStore | Services = createServices()
       guard(async () => {
         const result = await buildWhatHappened({ boards: store, evidence }, findChange(input.change).id, { findings: input.findings })
         return { ok: true, board: result.board.id, cited_cards: result.cited, inferred_cards: result.inferred, url: boardUrl(result.board.id), tell_the_person: `The "What happened" board is ready at ${boardUrl(result.board.id)}.` }
+      })
+  )
+
+  server.registerTool(
+    'change_stack',
+    {
+      title: 'Read a change\'s PR stack',
+      description: 'For a change covering several PRs: the PRs in dependency order and, once the person has had each PR explained on the board, the child change and "What happened" board per PR plus the overview board. Read-only; explaining the stack is done from the change page.',
+      inputSchema: { change: z.string().describe('Change id or name.') },
+      annotations: { readOnlyHint: true }
+    },
+    async input =>
+      guard(() => {
+        const change = findChange(input.change)
+        const stack = stackOf(evidence, change.id)
+        return {
+          ok: true,
+          prs: stackOrder(prsOf(evidence, change.id)).map(p => ({ number: p.number, title: p.title, base: p.base, head: p.head, merged: p.mergedAt, url: p.url })),
+          children: stack.children.map(c => ({ change: c.change, name: c.name, pr: c.pr, board: c.board, url: c.board ? boardUrl(c.board) : null })),
+          overview: stack.board ? { board: stack.board, url: boardUrl(stack.board) } : null
+        }
       })
   )
 

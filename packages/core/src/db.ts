@@ -133,6 +133,21 @@ create table if not exists studied (
   primary key (change, record)
 );
 
+-- A PR stack: a change covering several PRs gets one child change per PR, in dependency order.
+-- Deleting either end drops the link; the child change itself stays (it is a change in its own right).
+create table if not exists change_children (
+  parent text not null references changes(id) on delete cascade,
+  child text not null references changes(id) on delete cascade,
+  position integer not null,
+  primary key (parent, child)
+);
+
+-- The overview board of a parent's PR stack. The parent's own combined board stays in changes.board.
+create table if not exists stacks (
+  parent text primary key references changes(id) on delete cascade,
+  board text not null
+);
+
 create table if not exists proposal_items (
   id text primary key,
   proposal text not null references proposals(id) on delete cascade,

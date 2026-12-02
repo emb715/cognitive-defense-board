@@ -119,6 +119,8 @@ export function makeQuestions(board: Board, count = 6): Question[] {
         kind: 'why_not',
         prompt: alt ? `Why "${shorten(decided)}" and not "${shorten(alt)}"?` : `Why "${shorten(card.title)}"? What was the alternative, and the one reason it lost?`
       })
+    } else if (card.role === 'sequence') {
+      all.push({ ...base(card, 'the whole change'), id: `q:${card.id}:data_flow`, kind: 'data_flow', prompt: `Walk me through "${shorten(card.title, 80)}": who calls whom, in order, and with what.` })
     } else if (card.role === 'boundary') {
       const actor = card.title.replace(/^If\s+/i, '').replace(/\s+is hostile$/i, '')
       all.push({ ...base(card, area), id: `q:${card.id}:hostile`, kind: 'hostile', prompt: `What if ${actor} is hostile? Where is the trust boundary, what can they reach, and what check stops them?` })
