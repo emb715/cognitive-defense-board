@@ -5,6 +5,7 @@ import type { EvidenceRecord } from '../evidence/types.ts'
 import type { Board, CardItem, DefenseStatus, Item } from '../types.ts'
 import { allRecords } from '../whathappened/build.ts'
 import { changeMap, episodes, type Episode } from '../whathappened/analyze.ts'
+import { parseSequence } from '../diagrams.ts'
 import { diffsOf, type FileDiff } from './diffs.ts'
 import { DefenseStore, FIVE, RUBRIC, makeQuestions, type AreaStanding, type Grade, type QuestionKind, type QuestionStanding } from './defense.ts'
 
@@ -35,7 +36,7 @@ export type AnswerSection = QuestionStanding & { names: string; redFlag: string;
 export type SequenceStep = { n: number; from: string; to: string; label: string; path?: string; line?: number; code?: Cited }
 export type SequenceView = { title: string; trigger: string; steps: SequenceStep[]; evidence: Cited[]; question?: string; latest?: AnswerItem['latest'] }
 export type RequirementView = { id: string; by: string; text: string; evidence: Cited[]; decisions: string[] }
-export type Diagram = { parts: Array<{ id: string; name: string; does: string }>; flows: Array<{ from: string; to: string; label: string }>; summary: string; evidence: Cited[] }
+export type Diagram = { parts: Array<{ id: string; name: string; does: string }>; flows: Array<{ from: string; to: string; label: string; evidence: Cited[] }>; summary: string; evidence: Cited[] }
 
 export type AnswerKey = {
   change: Pick<Change, 'id' | 'name' | 'scope' | 'collectedAt'>
@@ -160,7 +161,7 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
         summary: lead?.body ?? '',
         evidence: citeAll([...new Set(overview.flatMap(c => c.evidence ?? []))]),
         parts: parts.map(p => ({ id: p.id, name: p.title, does: p.body.split('\nArea:')[0]! })),
-        flows: flows.map(a => (a.kind === 'arrow' ? { from: a.from, to: a.to, label: a.label ?? '' } : { from: '', to: '', label: '' }))
+        flows: flows.map(a => (a.kind === 'arrow' ? { from: a.from, to: a.to, label: a.label ?? '', evidence: citeAll(a.evidence) } : { from: '', to: '', label: '', evidence: [] }))
       }
     : null
 
@@ -178,16 +179,9 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
     .filter(c => c.role === 'sequence')
     .map(c => {
       const ev = citeAll(c.evidence)
-      const steps: SequenceStep[] = []
-      let trigger = ''
-      for (const line of c.body.split('\n')) {
-        if (line.startsWith('Starts when: ')) trigger = line.slice(13)
-        const m = /^(\d+)\. (.+?) → (.+?): (.*?)(?: \(([^()]+?):(\d+)\)| \(([^()]+), line not found\))?$/.exec(line)
-        if (!m) continue
-        const path = m[5] ?? m[7]
-        const at = m[6] ? Number(m[6]) : undefined
-        steps.push({ n: Number(m[1]), from: m[2]!, to: m[3]!, label: m[4]!, path, line: at, code: path && at ? ev.find(e => e.kind === 'code' && e.id.endsWith(`:${path}:${at}`)) : undefined })
-      }
+      const parsed = parseSequence(c.body)
+      const trigger = parsed.trigger
+      const steps: SequenceStep[] = parsed.steps.map(st => ({ ...st, code: st.path && st.line ? ev.find(e => e.kind === 'code' && e.id.endsWith(`:${st.path}:${st.line}`)) : undefined }))
       const q = questionFor(c, 'data_flow')
       return { title: c.title, trigger, steps, evidence: ev.filter(e => e.kind !== 'code'), question: q?.prompt, latest: latestFor(c) }
     })

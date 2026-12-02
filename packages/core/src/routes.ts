@@ -25,7 +25,7 @@ const deps = (s: Services): Deps => ({ boards: s.boards, evidence: s.evidence, a
 
 /** The evidence records cited anywhere on a board, with how each reads and where it opens. */
 export function citationsFor(s: Services, board: Board) {
-  const ids = [...new Set(board.items.flatMap(i => (i.kind === 'card' ? (i.evidence ?? []) : [])))]
+  const ids = [...new Set(board.items.flatMap(i => (i.kind === 'card' || i.kind === 'arrow' ? (i.evidence ?? []) : [])))]
   const records = s.evidence.records(ids)
   const change = s.evidence.changeForBoard(board.id)
   // Commit links need the GitHub repo; any GitHub record of the change names it.

@@ -1,7 +1,9 @@
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from '@xyflow/react'
 import { createContext, useContext, useEffect, useRef, type KeyboardEvent } from 'react'
 import type { CardRole, Item } from '../../core/src/types.ts'
+import type { FlowInput } from '../../core/src/diagrams.ts'
 import type { CitationInfo } from './api.ts'
+import { FlowDiagram, SequenceDiagram } from './diagrams.tsx'
 
 /** What a node can ask the board to do. Provided once by the canvas. */
 export type NodeActions = {
@@ -16,6 +18,8 @@ export type NodeActions = {
   openCitation: (info: CitationInfo) => void
   /** Items an agent is on right now. */
   busy: Set<string>
+  /** The parts and flows a "How it works" card draws, if it is one. */
+  diagramFor: (id: string) => FlowInput | undefined
 }
 export const NodeActionsContext = createContext<NodeActions | null>(null)
 const useActions = () => {
@@ -191,7 +195,7 @@ const CITED_ROLES = new Set<CardRole>(['overview', 'sequence', 'requirement', 'i
 const STATUS_LABEL = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" } as const
 
 export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
-  const { editingId, commit, stopEditing, citations, openCitation } = useActions()
+  const { editingId, commit, stopEditing, citations, openCitation, diagramFor } = useActions()
   const item = data.item
   if (item.kind !== 'card') return null
   const cited = (item.evidence ?? []).map(e => citations[e]).filter((c): c is CitationInfo => Boolean(c))
@@ -211,6 +215,16 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
         {editingId === id ? (
           <div className="card-body">
             <InlineEdit value={item.body} onDone={body => (body !== item.body ? commit(id, { body }) : stopEditing())} />
+          </div>
+        ) : item.role === 'sequence' || diagramFor(id) ? (
+          // A walk-through or "How it works" is drawn; its text (the trigger, the summary) reads under the drawing.
+          <div className="card-body card-figure nowheel">
+            {item.role === 'sequence' ? (
+              <SequenceDiagram body={item.body} evidence={item.evidence ?? []} citations={citations} open={openCitation} />
+            ) : (
+              <FlowDiagram input={diagramFor(id)!} />
+            )}
+            <p className="figure-text">{item.role === 'sequence' ? item.body.split('\n').filter(l => l.startsWith('Starts when: ')).join('\n') : item.body}</p>
           </div>
         ) : (
           <div className="card-body nowheel">{item.body}</div>

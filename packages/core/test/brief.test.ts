@@ -115,7 +115,7 @@ describe('the brief', () => {
   })
 
   test('the diagram lays parts out by flow and survives a cycle', () => {
-    const svg = diagramSvg({ summary: '', evidence: [], parts: [{ id: 'a', name: 'A', does: 'x' }, { id: 'b', name: 'B', does: 'y' }, { id: 'c', name: 'C <c>', does: 'z' }], flows: [{ from: 'a', to: 'b', label: '1' }, { from: 'b', to: 'c', label: '2' }, { from: 'c', to: 'a', label: '3' }] })
+    const svg = diagramSvg({ summary: '', evidence: [], parts: [{ id: 'a', name: 'A', does: 'x' }, { id: 'b', name: 'B', does: 'y' }, { id: 'c', name: 'C <c>', does: 'z' }], flows: [{ from: 'a', to: 'b', label: '1', evidence: [] }, { from: 'b', to: 'c', label: '2', evidence: [] }, { from: 'c', to: 'a', label: '3', evidence: [] }] })
     assert.match(svg, /^<svg/)
     assert.equal((svg.match(/class="node"/g) ?? []).length, 3)
     assert.equal((svg.match(/class="edge"/g) ?? []).length, 3)

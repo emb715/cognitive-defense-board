@@ -11,9 +11,11 @@ import { buildPack, type EvidencePack } from './pack.ts'
 import { dependentsOf, type ImpactCard } from './dependents.ts'
 import { anchorSequences } from './anchors.ts'
 import { dataHome } from '../db.ts'
+import { layoutFlow, layoutSequence } from '../diagrams.ts'
 
 type Placed = ItemData & { id: string }
-type Card = { title: string; body: string; role: CardRole; evidence: string[]; area?: string; key?: string }
+/** `size`: a card drawn as a diagram, sized to it; it takes a row of its own. */
+type Card = { title: string; body: string; role: CardRole; evidence: string[]; area?: string; key?: string; size?: { w: number; h: number } }
 
 const CARD_W = 340
 const HEAD = 64
@@ -29,14 +31,22 @@ function section(title: string, color: NoteColor, cards: Card[], cols: number, x
   const group = uid('i')
   const ids = new Map<string, string>()
   const items: Placed[] = []
-  const used = Math.max(1, Math.min(cols, cards.length))
+  // Rows of `cols` cards; a card with its own size (a diagram) gets a row to itself.
+  const rows: Card[][] = []
+  for (const card of cards) {
+    const last = rows.at(-1)
+    if (card.size || !last || last.length >= cols || last[0]!.size) rows.push([card])
+    else last.push(card)
+  }
   let rowY = y + HEAD
-  for (let start = 0; start < cards.length; start += cols) {
-    const row = cards.slice(start, start + cols)
-    const rowH = Math.max(...row.map(cardHeight))
-    row.forEach((card, i) => {
+  let widest = 0
+  for (const row of rows) {
+    const rowH = Math.max(...row.map(c => c.size?.h ?? cardHeight(c)))
+    let cx = x + GAP
+    for (const card of row) {
       const id = uid('i')
       if (card.key) ids.set(card.key, id)
+      const w = card.size?.w ?? CARD_W
       items.push({
         id,
         kind: 'card',
@@ -47,18 +57,30 @@ function section(title: string, color: NoteColor, cards: Card[], cols: number, x
         evidence: card.evidence.length ? card.evidence : undefined,
         area: card.area,
         group,
-        x: x + GAP + i * (CARD_W + GAP),
+        x: cx,
         y: rowY,
-        w: CARD_W,
+        w,
         h: rowH
       })
-    })
+      cx += w + GAP
+    }
+    widest = Math.max(widest, cx - GAP - x)
     rowY += rowH + GAP
   }
-  const w = GAP * 2 + used * CARD_W + (used - 1) * GAP
+  const w = Math.max(widest + GAP, GAP * 2 + CARD_W)
   const h = Math.max(rowY - y, HEAD + 80)
   items.unshift({ id: group, kind: 'group', title, color, x, y, w, h })
   return { items, w, h, ids, group }
+}
+
+/** Card chrome around a diagram: the title bar, padding, a text block under it, and the citation row. */
+const CHROME = { head: 48, pad: 24, cites: 44 }
+const textHeight = (text: string, width: number) => (text ? text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / Math.max(20, Math.floor(width / 8)))), 0) * 20 + 12 : 0)
+/** A card sized to show a diagram at its own scale (wide ones capped), with `text` under it. */
+function diagramSize(d: { width: number; height: number }, text = ''): { w: number; h: number } {
+  const w = Math.min(1600, Math.max(CARD_W, d.width + CHROME.pad))
+  const scale = Math.min(1, (w - CHROME.pad) / d.width)
+  return { w, h: Math.round(CHROME.head + d.height * scale + textHeight(text, w) + CHROME.cites) }
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -126,14 +148,17 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
   const o = findings.overview
   if (o.parts.length) {
     const cards: Card[] = [
-      ...(o.summary ? [{ key: '__overview', title: 'How it works', body: o.summary, role: 'overview' as const, evidence: o.evidence }] : []),
+      // The lead card draws the parts and flows as one diagram (on the board and in the brief).
+      ...(o.summary || o.flows.length
+        ? [{ key: '__overview', title: 'How it works', body: o.summary, role: 'overview' as const, evidence: o.evidence, size: diagramSize(layoutFlow({ parts: o.parts.map(p => ({ id: p.name.toLowerCase(), name: p.name, does: p.does })), flows: o.flows.map(f => ({ from: f.from.toLowerCase(), to: f.to.toLowerCase(), label: f.carries })) }), o.summary) }]
+        : []),
       ...o.parts.map(p => ({ key: p.name.toLowerCase(), title: p.name, body: `${p.does}${p.area ? `\nArea: ${p.area}` : ''}`, role: 'overview' as const, area: p.area, evidence: p.evidence }))
     ]
     const s = place(section('How it works', 'blue', cards, 4, 0, y))
     for (const f of o.flows) {
       const from = s.ids.get(f.from.toLowerCase())
       const to = s.ids.get(f.to.toLowerCase())
-      if (from && to) out.push({ id: uid('i'), kind: 'arrow', from, to, label: f.carries || undefined })
+      if (from && to) out.push({ id: uid('i'), kind: 'arrow', from, to, label: f.carries || undefined, evidence: f.evidence.length ? f.evidence : undefined })
     }
     below(s)
   }
@@ -149,7 +174,9 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
         .filter(Boolean)
         .join('\n'),
       role: 'sequence',
-      evidence: [...new Set([...seq.steps.flatMap(st => st.evidence), ...seq.evidence])]
+      evidence: [...new Set([...seq.steps.flatMap(st => st.evidence), ...seq.evidence])],
+      // Drawn as lifelines; the trigger reads under the diagram.
+      size: diagramSize(layoutSequence(seq.steps.map((st, i) => ({ n: i + 1, from: st.from, to: st.to, label: st.label }))), seq.trigger ? `Starts when: ${seq.trigger}` : '')
     }))
     below(place(section('Sequences', 'blue', cards, 2, 0, y)))
   }
@@ -159,7 +186,7 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
     for (const c of map.connections) {
       const from = areas.ids.get(c.from)
       const to = areas.ids.get(c.to)
-      if (from && to) out.push({ id: uid('i'), kind: 'arrow', from, to, label: connectionLabel(c) })
+      if (from && to) out.push({ id: uid('i'), kind: 'arrow', from, to, label: connectionLabel(c), evidence: c.evidence.length ? c.evidence : undefined })
     }
     below(areas)
   }

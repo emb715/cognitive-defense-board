@@ -1,0 +1,140 @@
+/**
+ * Diagram geometry, shared by the defense brief (SVG text) and the board (React SVG): the parts of
+ * "How it works" laid out by how data flows, and sequence walk-throughs as lifelines. Pure: no
+ * markup, no escaping; each renderer draws these shapes its own way.
+ */
+
+export type FlowInput = { parts: Array<{ id: string; name: string; does: string }>; flows: Array<{ from: string; to: string; label: string }> }
+export type FlowLayout = {
+  width: number
+  height: number
+  box: { w: number; h: number }
+  nodes: Array<{ id: string; x: number; y: number; name: string; lines: string[] }>
+  /** One per flow, in order: the curve, and where its numbered badge sits. */
+  edges: Array<{ n: number; from: string; to: string; label: string; path: string; badge: { x: number; y: number } }>
+}
+
+/** Split text into at most `lines` lines of `max` characters, the last cut with an ellipsis. */
+export function wrapText(text: string, max: number, lines: number): string[] {
+  const out: string[] = []
+  let cur = ''
+  for (const w of text.split(/\s+/).filter(Boolean)) {
+    if ((cur + ' ' + w).trim().length > max) {
+      if (cur) out.push(cur)
+      cur = w
+    } else cur = (cur + ' ' + w).trim()
+  }
+  if (cur) out.push(cur)
+  if (out.length > lines) out.splice(lines - 1, out.length, `${out[lines - 1]!.slice(0, max - 1)}…`)
+  return out
+}
+
+const short = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
+
+/** Parts in columns by longest path from the sources (left to right), flows as curves. */
+export function layoutFlow(d: FlowInput): FlowLayout {
+  const ids = d.parts.map(p => p.id)
+  const incoming = new Map(ids.map(id => [id, d.flows.filter(f => f.to === id && f.from !== id).length]))
+  const rank = new Map<string, number>()
+  const sources = ids.filter(id => incoming.get(id) === 0)
+  if (sources.length === 0 && ids[0]) sources.push(ids[0])
+  for (const id of sources) rank.set(id, 0)
+  // Longest path from the sources, guarded against cycles by a pass limit.
+  for (let pass = 0; pass < ids.length; pass += 1) {
+    let moved = false
+    for (const f of d.flows) {
+      const r = rank.get(f.from)
+      if (r === undefined) continue
+      if ((rank.get(f.to) ?? -1) < r + 1 && r + 1 < ids.length) {
+        rank.set(f.to, r + 1)
+        moved = true
+      }
+    }
+    if (!moved) break
+  }
+  for (const id of ids) if (!rank.has(id)) rank.set(id, 0)
+  const ranked: string[][] = []
+  for (const id of ids) (ranked[rank.get(id)!] ??= []).push(id)
+  // Ranks can skip a number when flows loop; an empty column would leave a hole (and NaN sizes).
+  const columns = Array.from(ranked, c => c ?? []).filter(c => c.length)
+  const W = 200
+  const H = 78
+  const GX = 110
+  const GY = 34
+  const pos = new Map<string, { x: number; y: number }>()
+  const tallest = Math.max(0, ...columns.map(c => c.length))
+  columns.forEach((col, c) => {
+    const offset = ((tallest - col.length) * (H + GY)) / 2
+    col.forEach((id, r) => pos.set(id, { x: 20 + c * (W + GX), y: 20 + offset + r * (H + GY) }))
+  })
+  const width = 40 + columns.length * W + Math.max(0, columns.length - 1) * GX
+  const height = 40 + tallest * H + Math.max(0, tallest - 1) * GY + 30
+  const edges: FlowLayout['edges'] = []
+  d.flows.forEach((f, i) => {
+    const a = pos.get(f.from)
+    const b = pos.get(f.to)
+    if (!a || !b) return
+    const back = b.x <= a.x
+    const x1 = back ? a.x + W / 2 : a.x + W
+    const y1 = back ? a.y + H : a.y + H / 2
+    const x2 = back ? b.x + W / 2 : b.x
+    const y2 = back ? b.y + H : b.y + H / 2
+    const [cx1, cy1, cx2, cy2] = back ? [x1, y1 + 60, x2, y2 + 60] : [x1 + GX / 2, y1, x2 - GX / 2, y2]
+    const path = back ? `M${x1} ${y1} C${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2 + 6}` : `M${x1} ${y1} C${cx1} ${cy1}, ${cx2} ${cy2}, ${x2 - 6} ${y2}`
+    // The badge sits on the curve's middle (t = 0.5 of the cubic).
+    const t = 0.5
+    const bx = (1 - t) ** 3 * x1 + 3 * (1 - t) ** 2 * t * cx1 + 3 * (1 - t) * t ** 2 * cx2 + t ** 3 * x2
+    const by = (1 - t) ** 3 * y1 + 3 * (1 - t) ** 2 * t * cy1 + 3 * (1 - t) * t ** 2 * cy2 + t ** 3 * y2
+    edges.push({ n: i + 1, from: f.from, to: f.to, label: f.label, path, badge: { x: bx, y: by } })
+  })
+  const nodes = d.parts.map(p => ({ id: p.id, ...pos.get(p.id)!, name: short(p.name, 26), lines: wrapText(p.does, 30, 2) }))
+  return { width, height, box: { w: W, h: H }, nodes, edges }
+}
+
+export type SequenceStepInput = { n: number; from: string; to: string; label: string; path?: string; line?: number }
+
+/** A sequence card's body back into its trigger and steps (the board writes `n. A → B: label (path:line)`). */
+export function parseSequence(body: string): { trigger: string; steps: SequenceStepInput[] } {
+  const steps: SequenceStepInput[] = []
+  let trigger = ''
+  for (const line of body.split('\n')) {
+    if (line.startsWith('Starts when: ')) trigger = line.slice(13)
+    const m = /^(\d+)\. (.+?) → (.+?): (.*?)(?: \(([^()]+?):(\d+)\)| \(([^()]+), line not found\))?$/.exec(line)
+    if (!m) continue
+    steps.push({ n: Number(m[1]), from: m[2]!, to: m[3]!, label: m[4]!, path: m[5] ?? m[7], line: m[6] ? Number(m[6]) : undefined })
+  }
+  return { trigger, steps }
+}
+
+export type SequenceLayout = {
+  width: number
+  height: number
+  actors: Array<{ name: string; label: string; x: number; box: { x: number; y: number; w: number; h: number } }>
+  lifeline: { top: number; bottom: number }
+  /** One per step: a straight arrow, or a loop back to the same lifeline. */
+  steps: Array<SequenceStepInput & { y: number; x1: number; x2: number; self: boolean; text: string; textX: number }>
+}
+
+/** One lifeline per part in order of first appearance, one row per step. */
+export function layoutSequence(steps: SequenceStepInput[]): SequenceLayout {
+  const names: string[] = []
+  for (const st of steps) for (const a of [st.from, st.to]) if (!names.includes(a)) names.push(a)
+  const COL = 170
+  const TOP = 56
+  const ROW = 46
+  const width = 40 + names.length * COL
+  const height = TOP + steps.length * ROW + 30
+  const x = (a: string) => 20 + names.indexOf(a) * COL + COL / 2
+  return {
+    width,
+    height,
+    actors: names.map(a => ({ name: a, label: short(a, 20), x: x(a), box: { x: x(a) - COL / 2 + 8, y: 8, w: COL - 16, h: 32 } })),
+    lifeline: { top: 40, bottom: height - 10 },
+    steps: steps.map((st, i) => {
+      const x1 = x(st.from)
+      const x2 = x(st.to)
+      const self = x1 === x2
+      return { ...st, y: TOP + i * ROW + 18, x1, x2, self, text: `${st.n}. ${short(st.label, 34)}`, textX: (x1 + x2) / 2 + (self ? 40 : 0) }
+    })
+  }
+}

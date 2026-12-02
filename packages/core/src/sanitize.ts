@@ -83,7 +83,7 @@ export function sanitizeItem(raw: Record<string, unknown>): ItemData {
       const from = groupRef(raw.from)
       const to = groupRef(raw.to)
       if (!from || !to || from === to) throw new InvalidChange('an arrow needs two different ends')
-      return { kind: 'arrow', from, to, label: optional(raw.label, LIMITS.title) }
+      return { kind: 'arrow', from, to, label: optional(raw.label, LIMITS.title), evidence: evidenceIds(raw.evidence) }
     }
     case 'card':
       return {

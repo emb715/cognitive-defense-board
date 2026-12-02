@@ -154,7 +154,8 @@ export function makeQuestions(board: Board, count = 6): Question[] {
           ? `How does ${a.title} use ${b.title}? Walk me through what passes between them.`
           : `Walk me through the data flow from ${a.title} to ${b.title}.`,
         expected: `${a.title}\n${a.body}\n\n${b.title}\n${b.body}`,
-        evidence: [...new Set([...(a.evidence ?? []), ...(b.evidence ?? [])])].slice(0, 20),
+        // The arrow's own evidence first: the import lines or shared commits that make it a connection.
+        evidence: [...new Set([...(arrow.evidence ?? []), ...(a.evidence ?? []), ...(b.evidence ?? [])])].slice(0, 20),
         card: a.id
       })
     }

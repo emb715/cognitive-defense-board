@@ -204,7 +204,8 @@ export function layoutStack(parentName: string, prs: StackPr[], boards: Array<Bo
     kind: 'arrow',
     from: ids[i]!,
     to: ids[i + 1]!,
-    label: buildsOn(pr, prs[i]!) ? 'builds on' : 'then'
+    label: buildsOn(pr, prs[i]!) ? 'builds on' : 'then',
+    evidence: [prs[i]!.record, pr.record]
   }))
   return [
     { id: uid('i'), kind: 'text', text: `${TITLE_PREFIX}${parentName}`, size: 'title', x: 0, y: -120 },

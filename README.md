@@ -75,11 +75,16 @@ snapshots agents read.
    | Where does it fail? | **Failure modes** (what the user sees, the signal that tells you) beside **invariants** (what breaks if they stop holding) |
 
    Also:
+   - **Diagrams on the board**: the "How it works" card draws the parts and their numbered flows,
+     and each sequence card draws its walk-through as lifelines; a step linked to code opens that
+     line when clicked. Both are drawn from the board's own cards and arrows (same drawing as the
+     brief), so editing a part or an arrow redraws them, and both are hidden while a drill runs.
    - **Sequences**: 1–3 key scenarios walked step by step, each step at the line of code that does
      it. The model names the file and function; the board finds the line in the code at the
      change's last commit, so a step can't cite code that isn't there. It reads loose names
      (`AdminCommand::GlobalQuestDate { now }`), legacy names ported to snake_case and message ids,
-     but never plain prose. Steps it can't find say so.
+     but never plain prose; failing that, the step's own label, inside the file it named. Steps it
+     can't find say so.
    - **A decision log**: what was asked for (by you, a reviewer or the plan), which decisions serve
      each request, and which ones the agent made on its own initiative.
    - a summary, the **change map** (areas by churn; "uses (N imports)" arrows where one changed area
@@ -95,6 +100,9 @@ snapshots agents read.
    **Every card cites its evidence**: a commit and file:line (linked to GitHub at that commit), a PR
    or review comment URL, a session id and time, or a plan item. A card with none is labelled
    **inferred**. Handles a model invents are dropped, so an unsupported claim never looks supported.
+   Arrows that claim a connection cite theirs too: a "uses" arrow its import lines, a "changed
+   together" arrow the commits both areas share, a flow in "How it works" what the model rested it
+   on. On the canvas the label says how many sources back it; select the arrow to open them.
 
 ## Defense mode
 

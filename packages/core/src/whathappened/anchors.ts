@@ -58,6 +58,13 @@ export async function anchorSequences(evidence: EvidenceStore, change: Change, r
           at = text ? findLine(text, step.symbol) : undefined
         }
       }
+      // Last, the step's own label (`AdminCommand::GlobalQuestDate { now }`, `message 2123`), but only
+      // inside the file the model named: a label is a weaker signal than a symbol.
+      if (!at && step.path && lines(step.path)) {
+        path = step.path
+        text = lines(step.path)
+        at = findLine(text!, step.label, step.line)
+      }
       if (!at || !text || !path) return { ...step, anchored: false }
       step = { ...step, path }
       const id = `code:${sha.slice(0, 12)}:${step.path}:${at}`

@@ -163,7 +163,8 @@ describe('building the board', () => {
       .sort((a, b) => (a.kind === 'group' && b.kind === 'group' ? a.y - b.y || a.x - b.x : 0))
       .map(g => (g.kind === 'group' ? g.title : ''))
     assert.deepEqual(groups, ['Summary', 'Change map', 'Decisions', 'Invariants and contracts', 'Risks, loose ends and follow-ups', 'Timeline'].filter(t => groups.includes(t)))
-    assert.ok(result.board.items.some(i => i.kind === 'arrow' && i.label?.startsWith('changed together')))
+    const together = result.board.items.find(i => i.kind === 'arrow' && i.label?.startsWith('changed together'))
+    assert.ok(together && together.kind === 'arrow' && together.evidence?.length, 'a change-map arrow cites the commits the areas share')
 
     // No two sections overlap.
     const frames = result.board.items.filter(i => i.kind === 'group')

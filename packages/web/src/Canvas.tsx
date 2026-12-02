@@ -17,6 +17,8 @@ import { NOTE_COLORS } from '../../core/src/types.ts'
 import type { BoardView, CitationInfo } from './api.ts'
 import { Icon } from './icons.tsx'
 import { bounds, boxOfNode, CLIP_PREFIX, copySelection, groupAt, itemPosition, pasteChanges, shortId, toEdges, toNodes } from './model.ts'
+import { flowDiagrams } from './diagrams.tsx'
+import { edgeTypes } from './edges.tsx'
 import { NodeActionsContext, nodeTypes, type ItemNode, type NodeActions } from './nodes.tsx'
 
 export type Tool = 'select' | 'area' | 'pen'
@@ -60,6 +62,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
     [view.board.items, draft]
   )
   const itemMap = useMemo(() => new Map(items.map(item => [item.id, item])), [items])
+  const diagrams = useMemo(() => flowDiagrams(items), [items])
   const [nodes, setNodes] = useState<ItemNode[]>([])
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set())
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -200,9 +203,10 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
       citations,
       hand: onHand,
       openCitation,
-      busy
+      busy,
+      diagramFor: id => diagrams.get(id)
     }),
-    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy]
+    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy, diagrams]
   )
 
   // --- creating -------------------------------------------------------------------------------
@@ -455,6 +459,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onNodeDragStop={commitPositions}

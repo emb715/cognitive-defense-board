@@ -89,6 +89,20 @@ describe('sequences and the decision log', () => {
     return { store, evidence, defense, change, findings, dir, sha }
   }
 
+  test('diagram cards are sized to their drawing and sit in a row of their own', async () => {
+    const { store, evidence, change, findings } = setup()
+    const { buildWhatHappened } = await import('../src/whathappened/build.ts')
+    const { layoutSequence } = await import('../src/diagrams.ts')
+    const { board } = await buildWhatHappened({ boards: store, evidence, home: mkdtempSync(join(tmpdir(), 'cdb-home-')) }, change.id, { findings })
+    const cards = board.items.filter(i => i.kind === 'card')
+    const seq = cards.find(c => c.kind === 'card' && c.role === 'sequence')!
+    const drawn = layoutSequence([{ n: 1, from: 'Client', to: 'Host', label: '' }, { n: 2, from: 'Host', to: 'Rules', label: '' }, { n: 3, from: 'Host', to: 'Client', label: '' }])
+    assert.ok(seq.kind === 'card' && seq.w >= drawn.width && seq.h >= drawn.height, 'big enough to draw the lifelines at their own scale')
+    const lead = cards.find(c => c.kind === 'card' && c.title === 'How it works')!
+    const parts = cards.filter(c => c.kind === 'card' && c.role === 'overview' && c !== lead)
+    assert.ok(lead.kind === 'card' && parts.every(p => p.kind === 'card' && p.y >= lead.y + lead.h), 'the parts sit under the diagram, not beside it')
+  })
+
   test('requirement ids are renumbered and decisions keep only the ones that exist', () => {
     const { findings } = setup()
     const pack = buildPack([{ id: 'u1', source: 'claude-code', kind: 'session_message', at: 1, ref: { kind: 'session', source: 'claude-code', sessionId: 's', at: '' }, title: 'x', text: 'x', meta: { role: 'user' } }])
@@ -176,5 +190,27 @@ describe('finding a step\'s line from a loosely written symbol', () => {
     assert.equal(findLine(code, 'broadcast message 2122'), 4)
     assert.equal(findLine(code, 'take the objects'), undefined, 'plain prose never anchors a step')
     assert.deepEqual(symbolCandidates('spawn'), ['spawn'], 'a lone word is still a name')
+  })
+})
+
+describe('anchoring a step from its label', () => {
+  test('when the symbol finds nothing, the label is tried inside the named file only', async () => {
+    const { dir } = repo()
+    const { execFileSync } = await import('node:child_process')
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } }).toString().trim()
+    mkdirSync(join(dir, 'server/app'), { recursive: true })
+    writeFileSync(join(dir, 'server/app/main.rs'), 'fn tick() {\n    let date = AdminCommand::GlobalQuestDate {\n        now,\n    };\n}\n')
+    writeFileSync(join(dir, 'server/app/other.rs'), 'pub const LOCKED: i16 = 2123;\n')
+    git('add', '.')
+    git('commit', '-q', '-m', 'third')
+    const sha = git('rev-parse', 'HEAD')
+    const { store } = freshStore()
+    const evidence = new EvidenceStore(store.db)
+    const change = evidence.createChange('Ticks', { repo: dir, since: '2026-01-01' })
+    const records: EvidenceRecord[] = [{ id: `git:commit:${sha}`, source: 'git', kind: 'commit', at: 9, ref: { kind: 'commit', repo: dir, sha }, title: 'third', text: '', meta: { sha } }]
+    evidence.saveCollected(change.id, [{ records, links: [], warnings: [] }])
+    const step = (label: string, path: string) => ({ from: 'Loop', to: 'Host', label, style: 'call' as const, path, symbol: 'journal_input', evidence: [], inferred: true })
+    const [seq] = await anchorSequences(evidence, change, records, [{ title: 'Tick', trigger: '', evidence: [], inferred: false, steps: [step('AdminCommand::GlobalQuestDate { now } through the journal', 'server/app/main.rs'), step('message 2123 when blocked', 'server/app/main.rs')] }], mkdtempSync(join(tmpdir(), 'cdb-home-')))
+    assert.deepEqual(seq!.steps.map(s => [s.anchored, s.path, s.line]), [[true, 'server/app/main.rs', 2], [false, 'server/app/main.rs', undefined]], 'the message id lives in another file, which the label never reaches')
   })
 })

@@ -1,3 +1,4 @@
+import { layoutFlow, layoutSequence } from '../diagrams.ts'
 import type { DiffRow } from './diffs.ts'
 import type { AnswerItem, AnswerKey, AnswerSection, Cited, Diagram, SequenceView } from './answers.ts'
 
@@ -51,115 +52,41 @@ ${list('Red flag', g.redFlags ?? [], 'flag')}${list('Missed', g.missed)}${list('
 
 // --- the five ------------------------------------------------------------------------------------
 
-/** Parts in layers by how data flows (sources on the left), flows as labelled curves. */
+/** Parts in layers by how data flows (sources on the left), flows as numbered curves. */
 export function diagramSvg(d: Diagram): string {
-  const ids = d.parts.map(p => p.id)
-  const incoming = new Map(ids.map(id => [id, d.flows.filter(f => f.to === id && f.from !== id).length]))
-  const rank = new Map<string, number>()
-  const queue = ids.filter(id => incoming.get(id) === 0)
-  if (queue.length === 0 && ids[0]) queue.push(ids[0])
-  for (const id of queue) rank.set(id, 0)
-  // Longest path from the sources, guarded against cycles by a pass limit.
-  for (let pass = 0; pass < ids.length; pass += 1) {
-    let moved = false
-    for (const f of d.flows) {
-      const r = rank.get(f.from)
-      if (r === undefined) continue
-      if ((rank.get(f.to) ?? -1) < r + 1 && r + 1 < ids.length) {
-        rank.set(f.to, r + 1)
-        moved = true
-      }
-    }
-    if (!moved) break
-  }
-  for (const id of ids) if (!rank.has(id)) rank.set(id, 0)
-  const columns: string[][] = []
-  for (const id of ids) (columns[rank.get(id)!] ??= []).push(id)
-  const W = 200
-  const H = 78
-  const GX = 110
-  const GY = 34
-  const pos = new Map<string, { x: number; y: number }>()
-  const tallest = Math.max(...columns.map(c => c?.length ?? 0))
-  columns.forEach((col, c) => {
-    const offset = ((tallest - col.length) * (H + GY)) / 2
-    col.forEach((id, r) => pos.set(id, { x: 20 + c * (W + GX), y: 20 + offset + r * (H + GY) }))
-  })
-  const width = 40 + columns.length * W + (columns.length - 1) * GX
-  const height = 40 + tallest * H + (tallest - 1) * GY + 30
-  const wrap = (text: string, max: number, lines: number) => {
-    const words = text.split(/\s+/)
-    const out: string[] = []
-    let cur = ''
-    for (const w of words) {
-      if ((cur + ' ' + w).trim().length > max) {
-        out.push(cur)
-        cur = w
-      } else cur = (cur + ' ' + w).trim()
-    }
-    if (cur) out.push(cur)
-    if (out.length > lines) out.splice(lines - 1, out.length, `${out[lines - 1]!.slice(0, max - 1)}…`)
-    return out
-  }
-  const edges = d.flows
-    .map((f, i) => {
-      const a = pos.get(f.from)
-      const b = pos.get(f.to)
-      if (!a || !b) return ''
-      const back = b.x <= a.x
-      const x1 = back ? a.x + W / 2 : a.x + W
-      const y1 = back ? a.y + H : a.y + H / 2
-      const x2 = back ? b.x + W / 2 : b.x
-      const y2 = back ? b.y + H : b.y + H / 2
-      const path = back
-        ? `M${x1} ${y1} C${x1} ${y1 + 60}, ${x2} ${y2 + 60}, ${x2} ${y2 + 6}`
-        : `M${x1} ${y1} C${x1 + GX / 2} ${y1}, ${x2 - GX / 2} ${y2}, ${x2 - 6} ${y2}`
-      // A numbered badge on the curve's middle; the list under the diagram says what each flow carries.
-      const t = 0.5
-      const [cx1, cy1, cx2, cy2] = back ? [x1, y1 + 60, x2, y2 + 60] : [x1 + GX / 2, y1, x2 - GX / 2, y2]
-      const bx = (1 - t) ** 3 * x1 + 3 * (1 - t) ** 2 * t * cx1 + 3 * (1 - t) * t ** 2 * cx2 + t ** 3 * x2
-      const by = (1 - t) ** 3 * y1 + 3 * (1 - t) ** 2 * t * cy1 + 3 * (1 - t) * t ** 2 * cy2 + t ** 3 * y2
-      return `<path class="edge" d="${path}" marker-end="url(#arrow)"/><g class="badge"><title>${i + 1}. ${esc(f.label)}</title><circle cx="${bx}" cy="${by}" r="10"/><text x="${bx}" y="${by + 4}" text-anchor="middle">${i + 1}</text></g>`
+  const l = layoutFlow(d)
+  const { w: W, h: H } = l.box
+  // A numbered badge on each curve; the list under the diagram says what each flow carries.
+  const edges = l.edges
+    .map(e => `<path class="edge" d="${e.path}" marker-end="url(#arrow)"/><g class="badge"><title>${e.n}. ${esc(e.label)}</title><circle cx="${e.badge.x}" cy="${e.badge.y}" r="10"/><text x="${e.badge.x}" y="${e.badge.y + 4}" text-anchor="middle">${e.n}</text></g>`)
+    .join('')
+  const nodes = l.nodes
+    .map(n => {
+      const part = d.parts.find(p => p.id === n.id)!
+      return `<g class="node"><rect x="${n.x}" y="${n.y}" width="${W}" height="${H}" rx="10"/><text x="${n.x + 12}" y="${n.y + 24}" class="node-name">${esc(n.name)}</text>${n.lines
+        .map((line, i) => `<text x="${n.x + 12}" y="${n.y + 44 + i * 16}" class="node-does">${esc(line)}</text>`)
+        .join('')}<title>${esc(part.name)}: ${esc(part.does)}</title></g>`
     })
     .join('')
-  const nodes = d.parts
-    .map(p => {
-      const { x, y } = pos.get(p.id)!
-      const does = wrap(p.does, 30, 2)
-      return `<g class="node"><rect x="${x}" y="${y}" width="${W}" height="${H}" rx="10"/><text x="${x + 12}" y="${y + 24}" class="node-name">${esc(p.name.length > 26 ? `${p.name.slice(0, 25)}…` : p.name)}</text>${does
-        .map((line, i) => `<text x="${x + 12}" y="${y + 44 + i * 16}" class="node-does">${esc(line)}</text>`)
-        .join('')}<title>${esc(p.name)}: ${esc(p.does)}</title></g>`
-    })
-    .join('')
-  return `<svg class="diagram" viewBox="0 0 ${width} ${height}" role="img" aria-label="How it works: ${d.parts.length} parts and ${d.flows.length} flows"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrowhead"/></marker></defs>${edges}${nodes}</svg>`
+  return `<svg class="diagram" viewBox="0 0 ${l.width} ${l.height}" role="img" aria-label="How it works: ${d.parts.length} parts and ${d.flows.length} flows"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrowhead"/></marker></defs>${edges}${nodes}</svg>`
 }
 
 /** A sequence diagram: one lifeline per part, one numbered arrow per step, labels linking to the code. */
 export function sequenceSvg(seq: SequenceView): string {
-  const actors: string[] = []
-  for (const st of seq.steps) for (const a of [st.from, st.to]) if (!actors.includes(a)) actors.push(a)
-  const COL = 170
-  const TOP = 56
-  const ROW = 46
-  const width = 40 + actors.length * COL
-  const height = TOP + seq.steps.length * ROW + 30
-  const x = (a: string) => 20 + actors.indexOf(a) * COL + COL / 2
-  const heads = actors
-    .map(a => `<g class="actor"><rect x="${x(a) - COL / 2 + 8}" y="8" width="${COL - 16}" height="32" rx="8"/><text x="${x(a)}" y="29" text-anchor="middle">${esc(a.length > 20 ? `${a.slice(0, 19)}…` : a)}<title>${esc(a)}</title></text></g><line class="lifeline" x1="${x(a)}" y1="40" x2="${x(a)}" y2="${height - 10}"/>`)
+  const l = layoutSequence(seq.steps)
+  const heads = l.actors
+    .map(a => `<g class="actor"><rect x="${a.box.x}" y="${a.box.y}" width="${a.box.w}" height="${a.box.h}" rx="8"/><text x="${a.x}" y="29" text-anchor="middle">${esc(a.label)}<title>${esc(a.name)}</title></text></g><line class="lifeline" x1="${a.x}" y1="${l.lifeline.top}" x2="${a.x}" y2="${l.lifeline.bottom}"/>`)
     .join('')
-  const steps = seq.steps
+  const steps = l.steps
     .map((st, i) => {
-      const y = TOP + i * ROW + 18
-      const x1 = x(st.from)
-      const x2 = x(st.to)
-      const label = `${st.n}. ${st.label.length > 34 ? `${st.label.slice(0, 33)}…` : st.label}`
-      const text = `<text class="step-label" x="${(x1 + x2) / 2 + (x1 === x2 ? 40 : 0)}" y="${y - 6}" text-anchor="middle">${esc(label)}<title>${esc(`${st.n}. ${st.label}${st.path ? ` (${st.path}${st.line ? `:${st.line}` : ''})` : ''}`)}</title></text>`
-      const linked = st.code?.href?.startsWith('https://') ? `<a href="${esc(st.code.href)}">${text}</a>` : text
-      const arrow = x1 === x2 ? `<path class="step" d="M${x1} ${y} h30 v14 h-26" marker-end="url(#seq-arrow)"/>` : `<line class="step" x1="${x1}" y1="${y}" x2="${x2 + (x2 > x1 ? -4 : 4)}" y2="${y}" marker-end="url(#seq-arrow)"/>`
+      const code = seq.steps[i]!.code
+      const text = `<text class="step-label" x="${st.textX}" y="${st.y - 6}" text-anchor="middle">${esc(st.text)}<title>${esc(`${st.n}. ${st.label}${st.path ? ` (${st.path}${st.line ? `:${st.line}` : ''})` : ''}`)}</title></text>`
+      const linked = code?.href?.startsWith('https://') ? `<a href="${esc(code.href)}">${text}</a>` : text
+      const arrow = st.self ? `<path class="step" d="M${st.x1} ${st.y} h30 v14 h-26" marker-end="url(#seq-arrow)"/>` : `<line class="step" x1="${st.x1}" y1="${st.y}" x2="${st.x2 + (st.x2 > st.x1 ? -4 : 4)}" y2="${st.y}" marker-end="url(#seq-arrow)"/>`
       return `${arrow}${linked}`
     })
     .join('')
-  return `<svg class="sequence" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(seq.title)}: ${seq.steps.length} steps"><defs><marker id="seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrowhead"/></marker></defs>${heads}${steps}</svg>`
+  return `<svg class="sequence" viewBox="0 0 ${l.width} ${l.height}" role="img" aria-label="${esc(seq.title)}: ${seq.steps.length} steps"><defs><marker id="seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrowhead"/></marker></defs>${heads}${steps}</svg>`
 }
 
 function sequences(key: AnswerKey): string {
@@ -197,7 +124,7 @@ function howItWorks(s: AnswerSection, key: AnswerKey): string {
 <ol class="flows">${d.flows
     .map(f => {
       const name = (id: string) => esc(d.parts.find(p => p.id === id)?.name ?? '')
-      return `<li><strong>${name(f.from)}</strong> → <strong>${name(f.to)}</strong>${f.label ? `: ${esc(f.label)}` : ''}</li>`
+      return `<li><strong>${name(f.from)}</strong> → <strong>${name(f.to)}</strong>${f.label ? `: ${esc(f.label)}` : ''}${f.evidence.length ? cites(f.evidence, false) : ''}</li>`
     })
     .join('')}</ol>
 ${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${cites(d.evidence, d.evidence.length === 0)}${s.items.map(yours).join('')}${sequences(key)}`
@@ -420,7 +347,7 @@ export function toBriefMarkdown(key: AnswerKey): string {
     }
     if (s.kind === 'how_it_works' && key.diagram) {
       const name = (id: string) => key.diagram!.parts.find(p => p.id === id)?.name ?? id
-      out.push(...key.diagram.parts.map(p => `- **${p.name}**: ${p.does}`), '', ...key.diagram.flows.map((f, i) => `${i + 1}. ${name(f.from)} → ${name(f.to)}${f.label ? `: ${f.label}` : ''}`), '', key.diagram.summary, '')
+      out.push(...key.diagram.parts.map(p => `- **${p.name}**: ${p.does}`), '', ...key.diagram.flows.map((f, i) => `${i + 1}. ${name(f.from)} → ${name(f.to)}${f.label ? `: ${f.label}` : ''}${cl(f.evidence, false)}`), '', key.diagram.summary, '')
       out.push(...s.items.map(your).filter(Boolean))
     } else {
       for (const i of s.items) {

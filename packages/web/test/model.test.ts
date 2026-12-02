@@ -53,6 +53,13 @@ describe('toEdges', () => {
     expect(link).toMatchObject({ id: 'link:r', source: 'r', target: 'a', className: 'is-derived', selectable: false, deletable: false })
   })
 
+  test('an arrow with evidence draws as a cited edge carrying it; a plain arrow stays plain', () => {
+    const items = [note('a', 0, 0), note('b', 500, 0), { ...arrow('ab', 'a', 'b'), evidence: ['git:commit:1'] }, arrow('ba', 'b', 'a')]
+    const by = Object.fromEntries(toEdges(items, nodesOf(items), new Set()).map(e => [e.id, e]))
+    expect(by.ab).toMatchObject({ type: 'cited', data: { evidence: ['git:commit:1'] } })
+    expect(by.ba!.type).toBeUndefined()
+  })
+
   test('skips arrows and links whose ends are missing', () => {
     const items = [note('a', 0, 0), arrow('gone', 'a', 'nowhere'), card('r', 400, 0, 'nowhere')]
     expect(toEdges(items, nodesOf(items), new Set())).toEqual([])

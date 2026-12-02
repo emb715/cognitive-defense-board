@@ -274,3 +274,17 @@ describe('board store: grouping placement', () => {
     assert.ok(a.kind === 'note' && a.x === 0 && a.y === 0 && !a.group)
   })
 })
+
+describe('arrow evidence', () => {
+  test('an arrow keeps the evidence that backs it, cleaned like a card\'s', () => {
+    const { store } = freshStore()
+    const board = store.createBoard({ name: 'B' }, [
+      { id: 'a', kind: 'note', text: 'a', color: 'yellow', x: 0, y: 0, w: 100, h: 100 },
+      { id: 'b', kind: 'note', text: 'b', color: 'yellow', x: 200, y: 0, w: 100, h: 100 },
+      { id: 'ab', kind: 'arrow', from: 'a', to: 'b', label: 'uses (2 imports)', evidence: ['dep:1', 'dep:1', 42 as never, 'git:file:x'] }
+    ])
+    const ab = store.getBoard(board.id).items.find(i => i.id === 'ab')!
+    assert.ok(ab.kind === 'arrow')
+    assert.deepEqual(ab.evidence, ['dep:1', 'git:file:x'])
+  })
+})

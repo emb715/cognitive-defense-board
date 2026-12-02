@@ -20,7 +20,8 @@ export type ActionItem = Box & {
 }
 export type TextItem = { kind: 'text'; x: number; y: number; text: string; size: 'body' | 'large' | 'title'; group?: string }
 export type GroupItem = Box & { kind: 'group'; title: string; color?: NoteColor; step?: number }
-export type ArrowItem = { kind: 'arrow'; from: string; to: string; label?: string }
+/** `evidence`: what backs the connection the arrow claims (an import line, shared commits), like a card's. */
+export type ArrowItem = { kind: 'arrow'; from: string; to: string; label?: string; evidence?: string[] }
 /**
  * What a card is for. The "What happened" roles follow the whiteboard test's five questions:
  * how it works (overview), why X and not Y (decision), what if an actor is hostile (boundary),
