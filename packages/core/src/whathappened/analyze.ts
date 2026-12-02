@@ -31,7 +31,14 @@ export type Area = {
   lastAt: number
 }
 
-export type Connection = { from: string; to: string; commits: number; evidence: string[] }
+/**
+ * Two changed areas that connect. `uses`: code in `from` imports a file of `to` (a real edge, read from
+ * the code at the change's last commit). Otherwise they only changed in the same commits.
+ */
+export type Connection = { from: string; to: string; commits: number; evidence: string[]; uses?: number }
+
+/** An import from one changed area into another: `from` imports `count` times from `to`. */
+export type AreaLink = { from: string; to: string; count: number; evidence: string[] }
 
 export type ChangeMap = { areas: Area[]; connections: Connection[]; otherFiles: number }
 
@@ -87,6 +94,33 @@ export function changeMap(records: EvidenceRecord[], maxAreas = 10): ChangeMap {
   }
   const connections = [...pairs.values()].sort((a, b) => b.commits - a.commits).slice(0, 16)
   return { areas: kept, connections, otherFiles }
+}
+
+/**
+ * Put real import edges on the change map. An import between two kept areas becomes a `uses`
+ * arrow pointing from the importer to what it imports; a pair that only changed together keeps
+ * its co-change arrow. Co-change counts carry over onto the import edge.
+ */
+export function withImports(map: ChangeMap, links: AreaLink[]): ChangeMap {
+  const kept = new Set(map.areas.map(a => a.name))
+  const pair = (a: string, b: string) => [a, b].sort().join('|')
+  const together = new Map(map.connections.map(c => [pair(c.from, c.to), c]))
+  const used = new Set<string>()
+  const uses: Connection[] = []
+  for (const l of [...links].sort((a, b) => b.count - a.count)) {
+    if (!kept.has(l.from) || !kept.has(l.to) || l.from === l.to) continue
+    const co = together.get(pair(l.from, l.to))
+    used.add(pair(l.from, l.to))
+    uses.push({ from: l.from, to: l.to, uses: l.count, commits: co?.commits ?? 0, evidence: [...new Set([...l.evidence, ...(co?.evidence ?? [])])].slice(0, 8) })
+  }
+  const rest = map.connections.filter(c => !used.has(pair(c.from, c.to)))
+  return { ...map, connections: [...uses, ...rest].slice(0, 16) }
+}
+
+/** The arrow label for a connection. */
+export function connectionLabel(c: Connection): string {
+  if (!c.uses) return `changed together ×${c.commits}`
+  return `uses (${c.uses} import${c.uses === 1 ? '' : 's'})`
 }
 
 export type Episode = {

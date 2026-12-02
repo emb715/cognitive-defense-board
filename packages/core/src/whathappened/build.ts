@@ -5,7 +5,7 @@ import { uid } from '../ids.ts'
 import type { ModelRunner } from '../model.ts'
 import type { BoardStore } from '../store.ts'
 import type { Board, CardRole, ItemData, NoteColor } from '../types.ts'
-import { changeMap, episodes, type ChangeMap, type Episode } from './analyze.ts'
+import { changeMap, connectionLabel, episodes, withImports, type ChangeMap, type Episode } from './analyze.ts'
 import { normalizeFindings, synthesize, type Findings } from './findings.ts'
 import { buildPack, type EvidencePack } from './pack.ts'
 import { dependentsOf, type ImpactCard } from './dependents.ts'
@@ -159,7 +159,7 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
     for (const c of map.connections) {
       const from = areas.ids.get(c.from)
       const to = areas.ids.get(c.to)
-      if (from && to) out.push({ id: uid('i'), kind: 'arrow', from, to, label: `changed together ×${c.commits}` })
+      if (from && to) out.push({ id: uid('i'), kind: 'arrow', from, to, label: connectionLabel(c) })
     }
     below(areas)
   }
@@ -276,10 +276,11 @@ export async function buildWhatHappened(
   options: { findings?: unknown; signal?: AbortSignal } = {}
 ): Promise<{ board: Board; findings: Findings; inferred: number; cited: number }> {
   const change = deps.evidence.change(changeId)
-  const { pack, areas, map, records } = packFor(deps.evidence, changeId)
+  const { pack, areas, map: coChange, records } = packFor(deps.evidence, changeId)
   if (records.length === 0) throw new Error('Collect evidence for this change first.')
   // Best effort: without a repo or a readable last commit, the board simply has no scanned dependents.
   const dependents = await dependentsOf(deps.evidence, change, records, deps.home ?? dataHome()).catch(() => null)
+  const map = withImports(coChange, dependents?.links ?? [])
   let findings: Findings
   if (options.findings !== undefined) findings = normalizeFindings(options.findings, pack, areas)
   else if (deps.runner) findings = await synthesize(deps.runner, pack, areas, change.name, { dependents: dependents?.prompt || undefined, signal: options.signal })

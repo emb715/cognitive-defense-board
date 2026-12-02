@@ -82,10 +82,35 @@ export async function anchorSequences(evidence: EvidenceStore, change: Change, r
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-const baseName = (symbol?: string) => {
-  const name = symbol?.split(/::|\.|#/).filter(Boolean).at(-1)?.replace(/\(.*$/, '').trim()
-  return name && /^[\w$]{3,}$/.test(name) ? name : undefined
+const STOP = new Set(['via', 'and', 'the', 'then', 'with', 'for', 'from', 'into', 'self', 'Self', 'pub', 'let', 'mut', 'new', 'now', 'out', 'msg'])
+
+/**
+ * The names to look for in a step's symbol, best first. A model writes symbols loosely:
+ * `AdminCommand::GlobalQuestDate { now }`, `MarkBossDead via BossIndex`, or a legacy name whose
+ * port is snake_case. So: the last segment of the first path, then the other identifiers, each
+ * also as snake_case, and message ids (numbers of 4+ digits) last.
+ */
+export function symbolCandidates(symbol?: string): string[] {
+  if (!symbol) return []
+  const bare = symbol.replace(/\{[^}]*\}|\([^)]*\)|<[^>]*>/g, ' ')
+  const first = bare.trim().split(/\s+/)[0] ?? ''
+  const lead = first.split(/::|\.|#/).filter(Boolean).at(-1)
+  const ident = (w: string) => /^[A-Za-z_$][\w$]{2,}$/.test(w) && !STOP.has(w)
+  // Past the lead, only words that look like code (CamelCase, snake_case, or long) so prose can't anchor a step.
+  const codeLike = (w: string) => /[a-z][A-Z]|_|^[A-Z][a-z]+[A-Z]/.test(w) || w.length >= 8
+  // A lone word is a name (`spawn`); the first word of a phrase is only one if it looks like code.
+  const single = !/\s/.test(bare.trim())
+  const words = [lead && (single || codeLike(lead)) ? lead : undefined, ...bare.split(/[^\w$]+/).filter(codeLike)].filter((w): w is string => !!w && ident(w))
+  const numbers = bare.match(/\b\d{4,}\b/g) ?? []
+  const out: string[] = []
+  for (const w of words) {
+    if (!out.includes(w)) out.push(w)
+    const snake = w.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z])([A-Z][a-z])/g, '$1_$2').toLowerCase()
+    if (snake !== w && snake.includes('_') && !out.includes(snake)) out.push(snake)
+  }
+  return [...out, ...numbers.filter(n => !out.includes(n))]
 }
+const baseName = (symbol?: string) => symbolCandidates(symbol).find(c => !/^\d/.test(c))
 const definitionPattern = (name: string) =>
   new RegExp(`\\b(fn|function|def|func|class|struct|enum|trait|interface|type|const|Sub|Function|signal)\\s+${escape(name)}(?![\\w$])|^\\s*(pub(\\([^)]*\\))?\\s+)?(async\\s+)?${escape(name)}\\s*[:=]\\s*(async\\s*)?(function|\\()`)
 const isComment = (line: string) => /^\s*(\/\/|#|\*|\/\*|--|')/.test(line)
@@ -106,22 +131,24 @@ function listFiles(root: string, dir = '', out: string[] = []): string[] {
 
 /** The 1-based line for a step: the symbol nearest the hint (a definition first), else the hint itself. */
 export function findLine(text: string[], symbol?: string, hint?: number): number | undefined {
-  const name = symbol?.split(/::|\.|#/).filter(Boolean).at(-1)?.replace(/\(.*$/, '').trim()
-  if (name && /^[\w$]+$/.test(name)) {
-    const word = new RegExp(`(?<![\\w$])${escape(name)}(?![\\w$])`)
-    const defines = new RegExp(`\\b(fn|function|def|func|class|struct|enum|trait|interface|type|const|let|var|Sub|Function|signal)\\s+${escape(name)}(?![\\w$])|${escape(name)}\\s*[:=]\\s*(async\\s*)?(function|\\()`)
-    const hits: Array<{ line: number; score: number }> = []
-    text.forEach((l, i) => {
-      if (!word.test(l)) return
-      const trimmed = l.trim()
-      if (/^(\/\/|#|\*|\/\*|--|')/.test(trimmed)) return
-      hits.push({ line: i + 1, score: defines.test(l) ? 0 : 1 })
-    })
-    if (hits.length) {
-      // Nearest to the hint when there is one; otherwise prefer the definition, then the first use.
-      const best = hint ? hits.sort((a, b) => Math.abs(a.line - hint) - Math.abs(b.line - hint) || a.score - b.score)[0]! : hits.sort((a, b) => a.score - b.score || a.line - b.line)[0]!
-      return best.line
-    }
+  for (const name of symbolCandidates(symbol)) {
+    const at = lineOf(text, name, hint)
+    if (at) return at
   }
   return hint && hint <= text.length && text[hint - 1]!.trim() ? hint : undefined
+}
+
+/** The line for one name: the use nearest the hint (a definition first on ties), else the definition, else the first use. */
+function lineOf(text: string[], name: string, hint?: number): number | undefined {
+  const word = new RegExp(`(?<![\\w$])${escape(name)}(?![\\w$])`)
+  const defines = new RegExp(`\\b(fn|function|def|func|class|struct|enum|trait|interface|type|const|let|var|Sub|Function|signal)\\s+${escape(name)}(?![\\w$])|${escape(name)}\\s*[:=]\\s*(async\\s*)?(function|\\()`)
+  const hits: Array<{ line: number; score: number }> = []
+  text.forEach((l, i) => {
+    if (!word.test(l)) return
+    if (/^(\/\/|#|\*|\/\*|--|')/.test(l.trim())) return
+    hits.push({ line: i + 1, score: defines.test(l) ? 0 : 1 })
+  })
+  if (!hits.length) return undefined
+  const best = hint ? hits.sort((a, b) => Math.abs(a.line - hint) - Math.abs(b.line - hint) || a.score - b.score)[0]! : hits.sort((a, b) => a.score - b.score || a.line - b.line)[0]!
+  return best.line
 }

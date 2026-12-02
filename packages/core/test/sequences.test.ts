@@ -158,3 +158,23 @@ describe('a step that names the wrong file', () => {
     assert.deepEqual(seq!.steps.map(s => [s.anchored, s.path, s.line]), [[true, 'server/core/rules.rs', 1], [false, 'server/host/nope.rs', undefined]])
   })
 })
+
+describe('finding a step\'s line from a loosely written symbol', () => {
+  test('paths, braces, legacy names ported to snake_case, and message ids', async () => {
+    const { findLine, symbolCandidates } = await import('../src/whathappened/anchors.ts')
+    const code = [
+      'pub enum AdminCommand {',
+      '    GlobalQuestDate { now: i64 },',
+      '}',
+      'pub const CONTRIBUTION_UPDATE: i16 = 2122;',
+      'fn on_death(info: &Info) {',
+      '    self.global_boss_died(info.global_quest_boss_index, n);',
+      '}'
+    ]
+    assert.equal(findLine(code, 'AdminCommand::GlobalQuestDate { now }'), 2)
+    assert.equal(findLine(code, 'MarkGlobalQuestBossAsDead via GlobalQuestBossIndex'), 6, 'the VB name is gone; its snake_case port is found')
+    assert.equal(findLine(code, 'broadcast message 2122'), 4)
+    assert.equal(findLine(code, 'take the objects'), undefined, 'plain prose never anchors a step')
+    assert.deepEqual(symbolCandidates('spawn'), ['spawn'], 'a lone word is still a name')
+  })
+})

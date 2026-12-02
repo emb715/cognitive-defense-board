@@ -55,6 +55,13 @@ describe('questions', () => {
     assert.match(qs.find(q => q.kind === 'why_touched' && q.area === 'server/quests')!.prompt, /Why is server\/src\/quests\/rules\.rs touched/)
   })
 
+  test('a "uses" arrow asks how one area calls into the other', () => {
+    const { store, board } = setup()
+    store.apply(board.id, [{ op: 'put', item: { id: 'arr', kind: 'arrow', from: 'area-q', to: 'area-n', label: 'uses (3 imports)' } }], { actor: 'claude' })
+    const q = makeQuestions(store.getBoard(board.id), 10).find(x => x.kind === 'data_flow')!
+    assert.equal(q.prompt, 'How does server/quests use server/npc? Walk me through what passes between them.')
+  })
+
   test('no data-flow question between code and its tests', () => {
     const { store } = setup()
     const card = (id: string, title: string, x: number) => ({ id, kind: 'card' as const, by: 'claude' as const, role: 'area' as const, title, body: '· a/b.rs', x, y: 0, w: 340, h: 200 })

@@ -63,7 +63,7 @@ Reply with ONE JSON object and nothing else:
    "flows": [{"from": "<part name>", "to": "<part name>", "carries": "what moves along this arrow (data, a call, an event)", "evidence": ["E.."]}],
    "evidence": ["E.."]
  },
- "sequences": [{"title": "the scenario, e.g. 'A player hands in a global quest'", "trigger": "what starts it", "steps": [{"from": "<part name>", "to": "<part name>", "label": "the call or message, e.g. finish_global_quest(contributions)", "style": "call" | "return" | "async", "path": "repo-relative file where this step happens", "symbol": "the function or method that makes or receives the call", "line": number or null, "evidence": ["E.."]}], "evidence": ["E.."]}],
+ "sequences": [{"title": "the scenario, e.g. 'A player hands in a global quest'", "trigger": "what starts it", "steps": [{"from": "<part name>", "to": "<part name>", "label": "the call or message, e.g. finish_global_quest(contributions)", "style": "call" | "return" | "async", "path": "repo-relative file where this step happens", "symbol": "the exact name of the function or method, as spelled in this code, e.g. change_state, not its type or a name from older code", "line": number or null, "evidence": ["E.."]}], "evidence": ["E.."]}],
  "requirements": [{"id": "R1", "text": "what was asked for, in the asker's words where possible", "by": "person" | "reviewer" | "plan", "evidence": ["E.."]}],
  "impact": [{"area": "<area>", "how": "what else in the system this change affects or now depends on, and how", "evidence": ["E.."]}],
  "areas": [{"name": "<area from AREAS>", "what_changed": "...", "before": "how it worked before, if the evidence shows it", "after": "how it works now", "evidence": ["E.."]}],
@@ -80,7 +80,7 @@ Rules:
 - Cite. Every item lists the handles it rests on. Use only handles that appear in the pack.
 - Do not invent. If the evidence does not show alternatives, a reason, a check or a signal, write an empty list or "not recorded" and cite nothing for that part. An item with no evidence is allowed but will be labelled inferred; keep those few.
 - Overview: 3-8 parts and the flows between them, so the whole thing fits on one diagram. Parts are components, not files.
-- Sequences: 1-3 key scenarios walked step by step (4-12 steps each), using the overview's part names, so a person can answer "walk me through the data flow from A to B". For each step name the file (path) and the function (symbol) where it happens, taken from the diffs; give a line only if the diff shows it. The board looks the line up in the code, so prefer a correct symbol over a guessed line.
+- Sequences: 1-3 key scenarios walked step by step (4-12 steps each), using the overview's part names, so a person can answer "walk me through the data flow from A to B". For each step name the file (path) and the function (symbol) where it happens, taken from the diffs: the function itself, spelled as in the diff, never its struct or class, and never the name it had in code this replaced; give a line only if the diff shows it. The board looks the line up in the code, so prefer a correct symbol over a guessed line.
 - Requirements: what was actually asked for (a person's prompt, a PR's request, a review, the plan). 1-8, numbered R1, R2... Then each decision lists the requirements it serves; a decision that serves none was made on the agent's own initiative.
 - Decisions are choices someone made (an approach, a data shape, a library, a boundary), not tasks done. Prefer the ones a reviewer would ask about. 3-8 of them. Owner: "person" when a person's own message states or argues the reason; "reviewer" when it came from review; "agent" when only the assistant proposed and justified it and the person just went along (the red flag "the agent picked it"); "unclear" when the evidence does not say.
 - Data structures: the ones this change introduces or relies on most. 1-5.
@@ -240,7 +240,7 @@ export function findingsPrompt(pack: EvidencePack, areaNames: string[], changeNa
   return [
     `Change: ${changeName}`,
     `AREAS: ${areaNames.length ? areaNames.join(' | ') : '(no code changes collected)'}`,
-    dependents ? `Code outside the change that depends on it (found by scanning the code at the change's last commit):\n${dependents}` : '',
+    dependents ? `What a scan of the code at the change's last commit found (dependents outside the change, then imports between its own areas; use these real edges for how the parts connect):\n${dependents}` : '',
     `Evidence: ${pack.included} items${pack.omitted ? ` (${pack.omitted} more left out for length)` : ''}.`,
     '<<<EVIDENCE',
     pack.text,

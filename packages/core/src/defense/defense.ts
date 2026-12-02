@@ -138,7 +138,7 @@ export function makeQuestions(board: Board, count = 6): Question[] {
       if (file) all.push({ ...base(card, area), id: `q:${card.id}:why_touched`, kind: 'why_touched', prompt: `Why is ${file} touched in this change?` })
     }
   }
-  // Data flow along the change map's arrows: areas that changed together.
+  // Data flow along the change map's arrows: areas that import each other, or changed together.
   for (const arrow of board.items) {
     if (arrow.kind !== 'arrow') continue
     const a = byId.get(arrow.from)
@@ -149,7 +149,10 @@ export function makeQuestions(board: Board, count = 6): Question[] {
         id: `q:${arrow.id}:data_flow`,
         kind: 'data_flow',
         area: a.title,
-        prompt: `Walk me through the data flow from ${a.title} to ${b.title}.`,
+        // A `uses` arrow is a real import: ask how one calls into the other, not just what flows.
+        prompt: /^uses\b/.test(arrow.label ?? '')
+          ? `How does ${a.title} use ${b.title}? Walk me through what passes between them.`
+          : `Walk me through the data flow from ${a.title} to ${b.title}.`,
         expected: `${a.title}\n${a.body}\n\n${b.title}\n${b.body}`,
         evidence: [...new Set([...(a.evidence ?? []), ...(b.evidence ?? [])])].slice(0, 20),
         card: a.id

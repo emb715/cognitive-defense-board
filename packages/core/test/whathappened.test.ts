@@ -287,4 +287,50 @@ describe('system impact from the code', () => {
     assert.ok(evidence.timeline(change.id, { kinds: ['dependent'] }).total >= 1, 'kept as evidence of the change, next to what was collected')
     assert.equal(evidence.timeline(change.id, { kinds: ['commit'] }).total, 1, 'nothing collected was dropped')
   })
+
+  test('changed areas that import each other get a "uses" arrow instead of "changed together"', async () => {
+    const { execFileSync } = await import('node:child_process')
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { tmpdir } = await import('node:os')
+    const { dependentsOf } = await import('../src/whathappened/dependents.ts')
+    const { changeMap, withImports, connectionLabel } = await import('../src/whathappened/analyze.ts')
+    const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } }).toString().trim()
+    const repo = mkdtempSync(join(tmpdir(), 'cdb-link-'))
+    git(repo, 'init', '-q', '-b', 'main')
+    mkdirSync(join(repo, 'core/quests'), { recursive: true })
+    mkdirSync(join(repo, 'host/server'), { recursive: true })
+    mkdirSync(join(repo, 'docs/notes'), { recursive: true })
+    writeFileSync(join(repo, 'core/quests/rules.ts'), 'export function questRules() {\n  return 1\n}\n')
+    writeFileSync(join(repo, 'host/server/handler.ts'), "import { questRules } from '../../core/quests/rules'\nexport const h = () => questRules()\n")
+    writeFileSync(join(repo, 'docs/notes/quests.md'), 'notes\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-q', '-m', 'rules and handler')
+    const sha = git(repo, 'rev-parse', 'HEAD')
+
+    const { store } = freshStore()
+    const evidence = new EvidenceStore(store.db)
+    const change = evidence.createChange('Rules', { repo, since: '2026-01-01' })
+    const file = (path: string, n: number): EvidenceRecord => ({ id: `git:file:${sha}:${path}`, source: 'git', kind: 'file_change', at: 5, ref: { kind: 'commit', repo, sha, path, line: 1 }, title: `A ${path}`, text: '', meta: { sha, path, status: 'A', additions: n, deletions: 0, hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: n }] } })
+    const records: EvidenceRecord[] = [
+      { id: `git:commit:${sha}`, source: 'git', kind: 'commit', at: 5, ref: { kind: 'commit', repo, sha }, title: 'rules and handler', text: '', meta: { sha } },
+      file('core/quests/rules.ts', 3),
+      file('host/server/handler.ts', 2),
+      file('docs/notes/quests.md', 1)
+    ]
+    evidence.saveCollected(change.id, [{ records, links: [], warnings: [] }])
+    const result = (await dependentsOf(evidence, evidence.change(change.id), records, mkdtempSync(join(tmpdir(), 'cdb-home-'))))!
+    assert.deepEqual(result.links.map(l => [l.from, l.to, l.count]), [['host/server', 'core/quests', 1]], 'the importer points at what it imports')
+    const cite = result.records.find(r => result.links[0]!.evidence.includes(r.id))!
+    assert.equal(cite.ref.kind === 'commit' && cite.ref.path, 'host/server/handler.ts', 'the edge cites the import line')
+    assert.match(result.prompt, /host\/server → core\/quests: 1 import/)
+
+    const map = withImports(changeMap(records), result.links)
+    const uses = map.connections.find(c => c.uses)!
+    assert.equal(connectionLabel(uses), 'uses (1 import)')
+    assert.deepEqual([uses.from, uses.to], ['host/server', 'core/quests'])
+    assert.equal(uses.commits, 1, 'the co-change count carries over')
+    assert.ok(!map.connections.some(c => !c.uses && [c.from, c.to].sort().join() === 'core/quests,host/server'), 'no second arrow for the same pair')
+    assert.ok(map.connections.some(c => !c.uses && (c.from === 'docs/notes' || c.to === 'docs/notes')), 'pairs without imports keep their co-change arrow')
+  })
 })

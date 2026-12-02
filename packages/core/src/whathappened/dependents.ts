@@ -1,6 +1,7 @@
 import { snapshotAt, topFolders } from '../agents/snapshot.ts'
 import type { Change, EvidenceStore } from '../evidence/store.ts'
 import type { EvidenceRecord } from '../evidence/types.ts'
+import { areaOf, type AreaLink } from './analyze.ts'
 import { impactOf, type ChangedFile, type Dependent } from './impact.ts'
 
 /**
@@ -12,7 +13,8 @@ import { impactOf, type ChangedFile, type Dependent } from './impact.ts'
  * and only hints, so they come second and never alone.
  */
 export type ImpactCard = { title: string; body: string; area: string; evidence: string[] }
-export type Dependents = { records: EvidenceRecord[]; cards: ImpactCard[]; prompt: string }
+/** `links`: imports between the change's own areas, for the change map's arrows. */
+export type Dependents = { records: EvidenceRecord[]; cards: ImpactCard[]; prompt: string; links: AreaLink[] }
 
 const MAX_AREAS = 6
 const EXAMPLES = 4
@@ -85,7 +87,26 @@ export async function dependentsOf(evidence: EvidenceStore, change: Change, reco
     })
     lines.push(`- ${area.area}: ${area.dependents} dependents through ${area.via.join(', ')}; e.g. ${examples.slice(0, 2).map(e => `${e.d.path}:${e.d.line}`).join(', ')}`)
   }
-  if (cards.length === 0) return { records: [], cards: [], prompt: '' }
-  evidence.addRecords(change.id, out)
-  return { records: out, cards, prompt: lines.join('\n') }
+
+  // Imports between the change's own areas: how the changed parts connect, not just that they changed together.
+  const links = new Map<string, AreaLink>()
+  for (const i of report.importers) {
+    const to = areaOf(i.file)
+    for (const d of i.importedBy) {
+      if (!ownFiles.has(d.path)) continue
+      const from = areaOf(d.path)
+      if (from === to) continue
+      const key = `${from}|${to}`
+      const link = links.get(key) ?? { from, to, count: 0, evidence: [] }
+      link.count += 1
+      if (link.evidence.length < 4) link.evidence.push(recordFor(d, i.file.split('/').pop()!, i.evidence))
+      if (i.evidence && !link.evidence.includes(i.evidence) && link.evidence.length < 6) link.evidence.push(i.evidence)
+      links.set(key, link)
+    }
+  }
+  const linked = [...links.values()].sort((a, b) => b.count - a.count)
+  if (linked.length) lines.push('', 'Changed areas that import each other (importer → imported):', ...linked.slice(0, 12).map(l => `- ${l.from} → ${l.to}: ${l.count} import${l.count === 1 ? '' : 's'}`))
+
+  if (out.length) evidence.addRecords(change.id, out)
+  return { records: out, cards, prompt: lines.join('\n').trim(), links: linked }
 }
