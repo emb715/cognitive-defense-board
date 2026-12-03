@@ -81,6 +81,9 @@ snapshots agents read.
      brief), so editing a part or an arrow redraws them, and both are hidden while a drill runs.
    - **A heat map** leads the change map: one tile per area, sized by lines changed and coloured by
      how you defended it (green, amber, red; grey until asked). A tile takes you to its area card.
+   - **A dependency graph** leads System impact: outside areas that depend on the change on the
+     left, the changed areas they reach into on the right, lines as thick as the uses found
+     (dashed boxes were found by name only). Each box takes you to its card.
    - **Sequences**: 1–3 key scenarios walked step by step, each step at the line of code that does
      it. The model names the file and function; the board finds the line in the code at the
      change's last commit, so a step can't cite code that isn't there. It reads loose names

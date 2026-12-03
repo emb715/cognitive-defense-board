@@ -5,7 +5,7 @@ import type { EvidenceRecord } from '../evidence/types.ts'
 import type { Board, CardItem, DefenseStatus, Item } from '../types.ts'
 import { allRecords } from '../whathappened/build.ts'
 import { changeMap, episodes, type Episode } from '../whathappened/analyze.ts'
-import { parseSequence } from '../diagrams.ts'
+import { IMPACT_TITLE, parseSequence } from '../diagrams.ts'
 import { diffsOf, type FileDiff } from './diffs.ts'
 import { DefenseStore, FIVE, RUBRIC, makeQuestions, type AreaStanding, type Grade, type QuestionKind, type QuestionStanding } from './defense.ts'
 
@@ -210,7 +210,7 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
     unasked,
     five,
     areas: defense.standings(change.id, board),
-    impact: cards.filter(c => c.role === 'impact').map(c => item(c)),
+    impact: cards.filter(c => c.role === 'impact' && c.title !== IMPACT_TITLE).map(c => item(c)),
     churn: map.areas.map(a => ({ area: a.name, additions: a.additions, deletions: a.deletions, files: a.files.length })),
     diffs: diffsOf(records).map(d => ({ ...d, evidence: citeAll([d.record]) })),
     risks: cards.filter(c => c.role === 'risk' || c.role === 'loose_end' || c.role === 'follow_up').map(c => item(c)),

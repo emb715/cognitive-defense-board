@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import type { Item } from '../../core/src/types.ts'
-import { FlowDiagram, HeatMap, SequenceDiagram, flowDiagrams, heatFor } from '../src/diagrams.tsx'
+import { FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, flowDiagrams, heatFor, impactFor } from '../src/diagrams.tsx'
 
 const card = (id: string, title: string, body: string, extra: Partial<Item> = {}): Item =>
   ({ id, kind: 'card', by: 'claude', role: 'overview', title, body, group: 'g', x: 0, y: 0, w: 340, h: 200, z: 0, rev: 0, ...extra }) as Item
@@ -53,5 +53,21 @@ describe('diagrams drawn from the board', () => {
     expect(drawn[1]!.getAttribute('data-status')).toBe('unasked')
     ;(drawn[1] as SVGGElement).dispatchEvent(new MouseEvent('click', { bubbles: true }))
     expect(go).toHaveBeenCalledWith('n')
+  })
+
+  test('the impact graph: dependents go to their card, a changed area to its area card', () => {
+    const lead = card('g', 'What depends on it', 'legend', { role: 'impact' } as Partial<Item>)
+    const dep = card('d', 'Depends on it: server/host', '84 places here depend on what the change touched (81 by importing a changed file).\nInto: server/core (60)', { role: 'impact' } as Partial<Item>)
+    const reading = card('r', 'server/app', 'the model reading', { role: 'impact' } as Partial<Item>)
+    const areaCard = card('ac', 'server/core', 'x\n1 file, +1 −0, 1 commit', { role: 'area', group: 'map' } as Partial<Item>)
+    const data = impactFor([lead, dep, reading, areaCard], lead)
+    expect(data.cards.map(c => c.id)).toEqual(['d'])
+    expect(data.areaCard).toEqual({ 'server/core': 'ac' })
+    const go = vi.fn()
+    const { container } = render(<ImpactGraph {...data} go={go} />)
+    ;(container.querySelector('.dep') as SVGGElement).dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    ;(container.querySelector('.changed') as SVGGElement).dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(go.mock.calls).toEqual([['d'], ['ac']])
+    expect(container.querySelectorAll('.use')).toHaveLength(1)
   })
 })

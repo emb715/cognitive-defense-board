@@ -72,12 +72,18 @@ export async function dependentsOf(evidence: EvidenceStore, change: Change, reco
     const ids = examples.map(e => recordFor(e.d, e.via, e.target))
     const targets = [...new Set(examples.map(e => e.target))]
     const imports = viaImport.length
+    // Which changed areas these depend on, counted over every use found (not just the examples).
+    const into = new Map<string, number>()
+    for (const i of report.importers) for (const d of i.importedBy) if (d.area === area.area && !ownFiles.has(d.path)) into.set(areaOf(i.file), (into.get(areaOf(i.file)) ?? 0) + 1)
+    for (const sym of report.symbols) for (const d of sym.usedBy) if (d.area === area.area && !ownFiles.has(d.path)) into.set(areaOf(sym.path), (into.get(areaOf(sym.path)) ?? 0) + 1)
+    const intoLine = [...into].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([a, n]) => `${a} (${n})`).join(', ')
     cards.push({
       title: area.area,
       area: area.area,
       body: [
         `${area.dependents} place${area.dependents === 1 ? '' : 's'} here depend on what the change touched${imports ? ` (${imports} by importing a changed file)` : ''}.`,
         `Through: ${area.via.join(', ')}`,
+        intoLine ? `Into: ${intoLine}` : '',
         ...examples.map(e => `• ${e.d.path}:${e.d.line}`),
         imports ? '' : 'Found by name only: check these are real uses.'
       ]

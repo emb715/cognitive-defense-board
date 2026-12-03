@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { areaStats, layoutFlow, layoutSequence, layoutTreemap, parseSequence } from '../src/diagrams.ts'
+import { areaStats, impactStats, layoutFlow, layoutImpact, layoutSequence, layoutTreemap, parseSequence } from '../src/diagrams.ts'
 
 describe('diagram geometry', () => {
   test('flows that loop still give whole numbers, with no empty column', () => {
@@ -39,5 +39,20 @@ describe('diagram geometry', () => {
     assert.deepEqual(areaStats('Quests run here.\n12 files, +340 −20, 5 commits\n· a.rs'), { files: 12, additions: 340, deletions: 20, commits: 5 })
     assert.deepEqual(areaStats('1 file, +3 −0, 1 commit'), { files: 1, additions: 3, deletions: 0, commits: 1 })
     assert.equal(areaStats('no numbers'), null)
+  })
+
+  test('a dependents card reads back, and the graph puts dependents left and changed areas right', () => {
+    const a = impactStats('Depends on it: server/host', '84 places here depend on what the change touched (81 by importing a changed file).\nThrough: server.rs\nInto: server/core (60), server/content (24)\n• x.rs:1')!
+    assert.deepEqual(a, { area: 'server/host', places: 84, imports: 81, into: [{ area: 'server/core', n: 60 }, { area: 'server/content', n: 24 }] })
+    const b = impactStats('Depends on it: tools/sim', '1 place here depends on what the change touched.\nInto: server/core (1)')!
+    assert.equal(b.imports, 0)
+    assert.equal(impactStats('server/app', 'the model\'s own reading'), null, 'only scanned dependents count')
+    const l = layoutImpact([{ id: 'b', ...b }, { id: 'a', ...a }])
+    assert.deepEqual(l.outside.map(o => o.name), ['server/host', 'tools/sim'], 'most places first')
+    assert.deepEqual(l.inside.map(i => [i.name, i.n]), [['server/core', 61], ['server/content', 24]])
+    assert.ok(l.outside.every(o => o.x < l.inside[0]!.x))
+    const thick = l.edges.find(e => e.from === 'a' && e.to === 'server/core')!
+    const thin = l.edges.find(e => e.from === 'b')!
+    assert.ok(thick.width > thin.width, 'more places, thicker line')
   })
 })

@@ -1,4 +1,4 @@
-import { HEAT_SHAPE, areaStats, layoutFlow, layoutSequence, layoutTreemap, parseSequence, type FlowInput } from '../../core/src/diagrams.ts'
+import { HEAT_SHAPE, HEAT_TITLE, areaStats, impactStats, layoutFlow, layoutImpact, layoutSequence, layoutTreemap, parseSequence, type FlowInput } from '../../core/src/diagrams.ts'
 import type { Item } from '../../core/src/types.ts'
 import type { CitationInfo } from './api.ts'
 
@@ -133,6 +133,60 @@ export function HeatMap({ tiles, go }: { tiles: HeatTile[]; go: (id: string) => 
                 <text x={r.x + 10} y={r.y + 40} className="tile-stat">{`+${t.additions} −${t.deletions}`}</text>
               </>
             )}
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+export type ImpactCard = { id: string; area: string; places: number; imports: number; into: Array<{ area: string; n: number }> }
+
+/** For System impact's graph card: the "Depends on it" cards in its section, and the area cards they reach. */
+export function impactFor(items: Item[], lead: Item): { cards: ImpactCard[]; areaCard: Record<string, string> } {
+  if (lead.kind !== 'card') return { cards: [], areaCard: {} }
+  const cards = items.flatMap(i => {
+    if (i.kind !== 'card' || i.role !== 'impact' || i.id === lead.id || i.group !== lead.group) return []
+    const stats = impactStats(i.title, i.body)
+    return stats && stats.into.length ? [{ id: i.id, ...stats }] : []
+  })
+  const areaCard: Record<string, string> = {}
+  for (const i of items) if (i.kind === 'card' && i.role === 'area' && i.title !== HEAT_TITLE) areaCard[i.title] = i.id
+  return { cards, areaCard }
+}
+
+/** Outside areas that depend on the change, joined to the changed areas they use. Each box goes to its card. */
+export function ImpactGraph({ cards, areaCard, go }: { cards: ImpactCard[]; areaCard: Record<string, string>; go: (id: string) => void }) {
+  const l = layoutImpact(cards)
+  const { w, h } = l.box
+  return (
+    <svg className="impact" viewBox={`0 0 ${l.width} ${l.height}`} role="img" aria-label={`${cards.length} areas depend on ${l.inside.length} changed areas`}>
+      <defs>
+        <marker id="impact-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+          <path d="M0 0L10 5L0 10z" className="arrowhead" />
+        </marker>
+      </defs>
+      {l.edges.map(e => (
+        <path key={`${e.from}>${e.to}`} className="use" d={e.path} strokeWidth={e.width} markerEnd="url(#impact-arrow)">
+          <title>{`${l.outside.find(o => o.id === e.from)?.name} → ${e.to}: ${e.n} place${e.n === 1 ? '' : 's'}`}</title>
+        </path>
+      ))}
+      {l.outside.map(o => (
+        <g key={o.id} className="dep" onClick={() => go(o.id)}>
+          <title>{`${o.name}: ${o.places} place${o.places === 1 ? '' : 's'} depend on the change${o.imports ? `, ${o.imports} by import` : ', found by name only'}\nClick to go to its card`}</title>
+          <rect x={o.x} y={o.y} width={w} height={h} rx={8} data-by-name={o.imports ? undefined : true} />
+          <text x={o.x + 12} y={o.y + 22} className="node-name">{o.name.length > 28 ? `…${o.name.slice(-27)}` : o.name}</text>
+          <text x={o.x + 12} y={o.y + 40} className="node-stat">{`${o.places} place${o.places === 1 ? '' : 's'}${o.imports ? ` · ${o.imports} by import` : ' · by name only'}`}</text>
+        </g>
+      ))}
+      {l.inside.map(i => {
+        const card = areaCard[i.name]
+        return (
+          <g key={i.name} className="changed" data-linked={card ? true : undefined} onClick={card ? () => go(card) : undefined}>
+            <title>{`${i.name}: changed here; ${i.n} place${i.n === 1 ? '' : 's'} outside use it${card ? '\nClick to go to its card' : ''}`}</title>
+            <rect x={i.x} y={i.y} width={w} height={h} rx={8} />
+            <text x={i.x + 12} y={i.y + 22} className="node-name">{i.name.length > 28 ? `…${i.name.slice(-27)}` : i.name}</text>
+            <text x={i.x + 12} y={i.y + 40} className="node-stat">{`changed · used by ${i.n}`}</text>
           </g>
         )
       })}

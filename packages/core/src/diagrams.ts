@@ -205,3 +205,61 @@ export function layoutTreemap(items: Array<{ id: string; value: number }>, width
   if (row.length) lay(row)
   return out
 }
+
+/** System impact's graph card: drawn from the "Depends on it" cards beside it. */
+export const IMPACT_TITLE = 'What depends on it'
+const DEPENDS = 'Depends on it: '
+
+/** A "Depends on it" card's numbers: how many places, how many by import, and which changed areas they reach. */
+export function impactStats(title: string, body: string): { area: string; places: number; imports: number; into: Array<{ area: string; n: number }> } | null {
+  if (!title.startsWith(DEPENDS)) return null
+  const head = /^(\d+) places? here depends? on what the change touched(?: \((\d+) by importing a changed file\))?/m.exec(body)
+  if (!head) return null
+  const intoLine = /^Into: (.*)$/m.exec(body)?.[1] ?? ''
+  const into = [...intoLine.matchAll(/([^,()]+?) \((\d+)\)/g)].map(m => ({ area: m[1]!.trim(), n: Number(m[2]) }))
+  return { area: title.slice(DEPENDS.length), places: Number(head[1]), imports: Number(head[2] ?? 0), into }
+}
+
+export type ImpactLayout = {
+  width: number
+  height: number
+  box: { w: number; h: number }
+  /** Areas that depend on the change, on the left, most places first. */
+  outside: Array<{ id: string; name: string; places: number; imports: number; x: number; y: number }>
+  /** Changed areas they reach into, on the right. */
+  inside: Array<{ name: string; n: number; x: number; y: number }>
+  edges: Array<{ from: string; to: string; n: number; path: string; width: number }>
+}
+
+/** Dependents on the left, the changed areas they use on the right, edges as thick as the uses. */
+export function layoutImpact(cards: Array<{ id: string; area: string; places: number; imports: number; into: Array<{ area: string; n: number }> }>): ImpactLayout {
+  const W = 230
+  const H = 54
+  const GAP = 16
+  const width = 900
+  const outside = [...cards].sort((a, b) => b.places - a.places)
+  const reach = new Map<string, number>()
+  for (const c of cards) for (const i of c.into) reach.set(i.area, (reach.get(i.area) ?? 0) + i.n)
+  const inside = [...reach].sort((a, b) => b[1] - a[1])
+  const rows = Math.max(outside.length, inside.length, 1)
+  const height = 30 + rows * (H + GAP)
+  const top = (count: number, i: number) => 20 + ((rows - count) * (H + GAP)) / 2 + i * (H + GAP)
+  const left = outside.map((c, i) => ({ id: c.id, name: c.area, places: c.places, imports: c.imports, x: 20, y: top(outside.length, i) }))
+  const right = inside.map(([name, n], i) => ({ name, n, x: width - 20 - W, y: top(inside.length, i) }))
+  const max = Math.max(1, ...cards.flatMap(c => c.into.map(i => i.n)))
+  const edges: ImpactLayout['edges'] = []
+  for (const c of left) {
+    const card = cards.find(x => x.id === c.id)!
+    for (const i of card.into) {
+      const to = right.find(r => r.name === i.area)
+      if (!to) continue
+      const x1 = c.x + W
+      const y1 = c.y + H / 2
+      const x2 = to.x - 6
+      const y2 = to.y + H / 2
+      const mid = (x1 + x2) / 2
+      edges.push({ from: c.id, to: to.name, n: i.n, path: `M${x1} ${y1} C${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`, width: 1.5 + (6 * i.n) / max })
+    }
+  }
+  return { width, height, box: { w: W, h: H }, outside: left, inside: right, edges }
+}

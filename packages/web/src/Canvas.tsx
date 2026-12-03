@@ -18,8 +18,8 @@ import { NOTE_COLORS } from '../../core/src/types.ts'
 import type { BoardView, CitationInfo } from './api.ts'
 import { Icon } from './icons.tsx'
 import { bounds, boxOfNode, CLIP_PREFIX, copySelection, groupAt, itemPosition, pasteChanges, shortId, toEdges, toNodes } from './model.ts'
-import { HEAT_TITLE } from '../../core/src/diagrams.ts'
-import { flowDiagrams, heatFor } from './diagrams.tsx'
+import { HEAT_TITLE, IMPACT_TITLE } from '../../core/src/diagrams.ts'
+import { flowDiagrams, heatFor, impactFor } from './diagrams.tsx'
 import { edgeTypes } from './edges.tsx'
 import { NodeActionsContext, nodeTypes, type ItemNode, type NodeActions } from './nodes.tsx'
 
@@ -72,6 +72,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
   )
   const itemMap = useMemo(() => new Map(items.map(item => [item.id, item])), [items])
   const diagrams = useMemo(() => flowDiagrams(items), [items])
+  const impact = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'impact' && i.title === IMPACT_TITLE).map(i => [i.id, impactFor(items, i)])), [items])
   const heat = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'area' && i.title === HEAT_TITLE).map(i => [i.id, heatFor(items, i)])), [items])
   const [nodes, setNodes] = useState<ItemNode[]>([])
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set())
@@ -216,9 +217,10 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
       busy,
       diagramFor: id => diagrams.get(id),
       heatFor: id => heat.get(id),
+      impactFor: id => impact.get(id),
       focus: id => void flow.fitView({ nodes: [{ id }], padding: 0.4, maxZoom: 1, duration: 300 })
     }),
-    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy, diagrams, heat, flow]
+    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy, diagrams, heat, impact, flow]
   )
 
   // --- creating -------------------------------------------------------------------------------

@@ -287,6 +287,7 @@ describe('system impact from the code', () => {
     assert.ok(card, 'the importing area shows up')
     assert.match(card.body, /by importing a changed file/)
     assert.match(card.body, /• host\/server\/handler\.ts:1/)
+    assert.match(card.body, /^Into: core\/quests \(\d+\)$/m, 'says which changed area it reaches into')
     const dep = result.records.find(r => r.ref.kind === 'commit' && r.ref.path === 'host/server/handler.ts')!
     assert.equal(dep.kind, 'dependent')
     assert.ok(card.evidence.includes(dep.id))

@@ -11,7 +11,7 @@ import { buildPack, type EvidencePack } from './pack.ts'
 import { dependentsOf, type ImpactCard } from './dependents.ts'
 import { anchorSequences } from './anchors.ts'
 import { dataHome } from '../db.ts'
-import { HEAT_SHAPE, HEAT_TITLE, layoutFlow, layoutSequence } from '../diagrams.ts'
+import { HEAT_SHAPE, HEAT_TITLE, IMPACT_TITLE, impactStats, layoutFlow, layoutImpact, layoutSequence } from '../diagrams.ts'
 
 type Placed = ItemData & { id: string }
 /** `size`: a card drawn as a diagram, sized to it; it takes a row of its own. */
@@ -75,19 +75,23 @@ function section(title: string, color: NoteColor, cards: Card[], cols: number, x
 
 /** Card chrome around a diagram: the title bar, padding, a text block under it, and the citation row. */
 const CHROME = { head: 48, pad: 24, cites: 44 }
+/** The citation row wraps: about four chips fit a 1000px line, each extra line ~26px. */
+const citesHeight = (count: number, width: number) => CHROME.cites + Math.max(0, Math.ceil(Math.min(count, 13) / Math.max(1, Math.floor(width / 260))) - 1) * 26
 const textHeight = (text: string, width: number) => (text ? text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / Math.max(20, Math.floor(width / 8)))), 0) * 20 + 12 : 0)
 /** A card sized to show a diagram at its own scale (wide ones capped), with `text` under it. */
-function diagramSize(d: { width: number; height: number }, text = ''): { w: number; h: number } {
+function diagramSize(d: { width: number; height: number }, text = '', cites = 0): { w: number; h: number } {
   const w = Math.min(1600, Math.max(CARD_W, d.width + CHROME.pad))
   const scale = Math.min(1, (w - CHROME.pad) / d.width)
-  return { w, h: Math.round(CHROME.head + d.height * scale + textHeight(text, w) + CHROME.cites) }
+  return { w, h: Math.round(CHROME.head + d.height * scale + textHeight(text, w) + citesHeight(cites, w)) }
 }
 
 /** The heat-map card at a given width: the tiles keep the drawing's 10:3 shape, the legend under them. */
 const HEAT_LEGEND = "Each tile is an area, sized by lines changed. Its colour is how you defended it: green defended, amber shaky, red can't explain, grey not asked yet. Click a tile to go to its card."
 function heatSize(w: number): { w: number; h: number } {
-  return { w, h: Math.round(CHROME.head + ((w - CHROME.pad) * HEAT_SHAPE.h) / HEAT_SHAPE.w + textHeight(HEAT_LEGEND, w) + CHROME.cites) }
+  return { w, h: Math.round(CHROME.head + ((w - CHROME.pad) * HEAT_SHAPE.h) / HEAT_SHAPE.w + textHeight(HEAT_LEGEND, w) + citesHeight(12, w)) }
 }
+
+const IMPACT_LEGEND = 'Left: code outside the change that depends on it, by area. Right: the changed areas it reaches into. Thicker lines, more places. Click an area to go to its card.'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -156,7 +160,7 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
     const cards: Card[] = [
       // The lead card draws the parts and flows as one diagram (on the board and in the brief).
       ...(o.summary || o.flows.length
-        ? [{ key: '__overview', title: 'How it works', body: o.summary, role: 'overview' as const, evidence: o.evidence, size: diagramSize(layoutFlow({ parts: o.parts.map(p => ({ id: p.name.toLowerCase(), name: p.name, does: p.does })), flows: o.flows.map(f => ({ from: f.from.toLowerCase(), to: f.to.toLowerCase(), label: f.carries })) }), o.summary) }]
+        ? [{ key: '__overview', title: 'How it works', body: o.summary, role: 'overview' as const, evidence: o.evidence, size: diagramSize(layoutFlow({ parts: o.parts.map(p => ({ id: p.name.toLowerCase(), name: p.name, does: p.does })), flows: o.flows.map(f => ({ from: f.from.toLowerCase(), to: f.to.toLowerCase(), label: f.carries })) }), o.summary, o.evidence.length) }]
         : []),
       ...o.parts.map(p => ({ key: p.name.toLowerCase(), title: p.name, body: `${p.does}${p.area ? `\nArea: ${p.area}` : ''}`, role: 'overview' as const, area: p.area, evidence: p.evidence }))
     ]
@@ -182,7 +186,7 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
       role: 'sequence',
       evidence: [...new Set([...seq.steps.flatMap(st => st.evidence), ...seq.evidence])],
       // Drawn as lifelines; the trigger reads under the diagram.
-      size: diagramSize(layoutSequence(seq.steps.map((st, i) => ({ n: i + 1, from: st.from, to: st.to, label: st.label }))), seq.trigger ? `Starts when: ${seq.trigger}` : '')
+      size: diagramSize(layoutSequence(seq.steps.map((st, i) => ({ n: i + 1, from: st.from, to: st.to, label: st.label }))), seq.trigger ? `Starts when: ${seq.trigger}` : '', new Set([...seq.steps.flatMap(st => st.evidence), ...seq.evidence]).size)
     }))
     below(place(section('Sequences', 'blue', cards, 2, 0, y)))
   }
@@ -210,6 +214,19 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
     ...dependents.map(d => ({ title: `Depends on it: ${d.title}`, body: d.body, role: 'impact' as const, area: d.area, evidence: d.evidence })),
     ...findings.impact.map(i => ({ title: i.area, body: i.how, role: 'impact' as const, area: i.area, evidence: i.evidence }))
   ]
+  // A graph first: which outside areas depend on which changed ones (drawn from the cards it leads).
+  const graphable = dependents.map((d, i) => ({ id: String(i), ...impactStats(`Depends on it: ${d.title}`, d.body)! })).filter(d => d.area && d.into.length)
+  if (graphable.length) {
+    const w = 3 * CARD_W + 2 * GAP
+    const l = layoutImpact(graphable)
+    impact.unshift({
+      title: IMPACT_TITLE,
+      body: IMPACT_LEGEND,
+      role: 'impact',
+      evidence: [...new Set(dependents.flatMap(d => d.evidence.slice(0, 2)))].slice(0, 12),
+      size: { w, h: Math.round(CHROME.head + ((w - CHROME.pad) * l.height) / l.width + textHeight(IMPACT_LEGEND, w) + citesHeight(12, w)) }
+    })
+  }
   if (impact.length) below(place(section('System impact', 'peach', impact, 3, 0, y)))
 
   // The decision log: what was asked for, then each decision says which of it it serves.

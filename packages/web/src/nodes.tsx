@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, type KeyboardEvent } from
 import type { CardRole, Item } from '../../core/src/types.ts'
 import type { FlowInput } from '../../core/src/diagrams.ts'
 import type { CitationInfo } from './api.ts'
-import { FlowDiagram, HeatMap, SequenceDiagram, type HeatTile } from './diagrams.tsx'
+import { FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, type HeatTile, type impactFor } from './diagrams.tsx'
 
 /** What a node can ask the board to do. Provided once by the canvas. */
 export type NodeActions = {
@@ -22,6 +22,8 @@ export type NodeActions = {
   diagramFor: (id: string) => FlowInput | undefined
   /** The areas a change map's heat-map card draws, if it is one. */
   heatFor: (id: string) => HeatTile[] | undefined
+  /** The dependents a System impact graph card draws, if it is one. */
+  impactFor: (id: string) => ReturnType<typeof impactFor> | undefined
   /** Move the view to an item. */
   focus: (id: string) => void
 }
@@ -199,7 +201,7 @@ const CITED_ROLES = new Set<CardRole>(['overview', 'sequence', 'requirement', 'i
 const STATUS_LABEL = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" } as const
 
 export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
-  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, heatFor, focus } = useActions()
+  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, heatFor, impactFor, focus } = useActions()
   const item = data.item
   if (item.kind !== 'card') return null
   const cited = (item.evidence ?? []).map(e => citations[e]).filter((c): c is CitationInfo => Boolean(c))
@@ -219,6 +221,11 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
         {editingId === id ? (
           <div className="card-body">
             <InlineEdit value={item.body} onDone={body => (body !== item.body ? commit(id, { body }) : stopEditing())} />
+          </div>
+        ) : impactFor(id) ? (
+          <div className="card-body card-figure nowheel">
+            <ImpactGraph {...impactFor(id)!} go={focus} />
+            <p className="figure-text">{item.body}</p>
           </div>
         ) : heatFor(id) ? (
           <div className="card-body card-figure nowheel">
