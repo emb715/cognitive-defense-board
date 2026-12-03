@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import type { Item } from '../../core/src/types.ts'
-import { FlowDiagram, SequenceDiagram, flowDiagrams } from '../src/diagrams.tsx'
+import { FlowDiagram, HeatMap, SequenceDiagram, flowDiagrams, heatFor } from '../src/diagrams.tsx'
 
 const card = (id: string, title: string, body: string, extra: Partial<Item> = {}): Item =>
   ({ id, kind: 'card', by: 'claude', role: 'overview', title, body, group: 'g', x: 0, y: 0, w: 340, h: 200, z: 0, rev: 0, ...extra }) as Item
@@ -37,5 +37,21 @@ describe('diagrams drawn from the board', () => {
     expect(open).toHaveBeenCalledTimes(1)
     expect(open).toHaveBeenCalledWith(cite)
     expect(steps[1]!.querySelector('title')!.textContent).toMatch(/line not found/)
+  })
+
+  test('the heat map takes the area cards beside it and a tile goes to its card', () => {
+    const area = (id: string, title: string, stats: string, extra: Partial<Item> = {}) => card(id, title, `About it.\n${stats}\n· a.rs`, { role: 'area', ...extra } as Partial<Item>)
+    const lead = card('heat', 'Where it changed', 'legend', { role: 'area' } as Partial<Item>)
+    const items: Item[] = [lead, area('q', 'server/quests', '4 files, +300 −20, 3 commits', { status: 'defended' } as Partial<Item>), area('n', 'server/npc', '1 file, +10 −0, 1 commit'), area('far', 'other/place', '1 file, +5 −5, 1 commit', { group: 'h' })]
+    const tiles = heatFor(items, lead)
+    expect(tiles.map(t => [t.name, t.additions + t.deletions, t.status])).toEqual([['server/quests', 320, 'defended'], ['server/npc', 10, undefined]])
+    const go = vi.fn()
+    const { container } = render(<HeatMap tiles={tiles} go={go} />)
+    const drawn = container.querySelectorAll('.tile')
+    expect(drawn).toHaveLength(2)
+    expect(drawn[0]!.getAttribute('data-status')).toBe('defended')
+    expect(drawn[1]!.getAttribute('data-status')).toBe('unasked')
+    ;(drawn[1] as SVGGElement).dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(go).toHaveBeenCalledWith('n')
   })
 })

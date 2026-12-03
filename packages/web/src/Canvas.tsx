@@ -1,6 +1,7 @@
 import {
   Background,
   ConnectionMode,
+  ControlButton,
   Controls,
   MiniMap,
   ReactFlow,
@@ -17,7 +18,8 @@ import { NOTE_COLORS } from '../../core/src/types.ts'
 import type { BoardView, CitationInfo } from './api.ts'
 import { Icon } from './icons.tsx'
 import { bounds, boxOfNode, CLIP_PREFIX, copySelection, groupAt, itemPosition, pasteChanges, shortId, toEdges, toNodes } from './model.ts'
-import { flowDiagrams } from './diagrams.tsx'
+import { HEAT_TITLE } from '../../core/src/diagrams.ts'
+import { flowDiagrams, heatFor } from './diagrams.tsx'
 import { edgeTypes } from './edges.tsx'
 import { NodeActionsContext, nodeTypes, type ItemNode, type NodeActions } from './nodes.tsx'
 
@@ -52,6 +54,13 @@ const SWATCH: Record<NoteColor, string> = {
 
 export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, closedBook, onHand, onAsk, openCitation }: Props) {
   const flow = useReactFlow()
+  // The minimap is off unless asked for; the choice is remembered on this device.
+  const [minimap, setMinimap] = useState(() => localStorage.getItem('cdb.minimap') === 'on')
+  const toggleMinimap = () =>
+    setMinimap(on => {
+      localStorage.setItem('cdb.minimap', on ? 'off' : 'on')
+      return !on
+    })
   /**
    * A note or text just made with N or a double-click lives only here until its first edit commits
    * text. Then it is written once, so it is one undo step; left empty, nothing was written to undo or redo.
@@ -63,6 +72,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
   )
   const itemMap = useMemo(() => new Map(items.map(item => [item.id, item])), [items])
   const diagrams = useMemo(() => flowDiagrams(items), [items])
+  const heat = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'area' && i.title === HEAT_TITLE).map(i => [i.id, heatFor(items, i)])), [items])
   const [nodes, setNodes] = useState<ItemNode[]>([])
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set())
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -204,9 +214,11 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
       hand: onHand,
       openCitation,
       busy,
-      diagramFor: id => diagrams.get(id)
+      diagramFor: id => diagrams.get(id),
+      heatFor: id => heat.get(id),
+      focus: id => void flow.fitView({ nodes: [{ id }], padding: 0.4, maxZoom: 1, duration: 300 })
     }),
-    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy, diagrams]
+    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy, diagrams, heat, flow]
   )
 
   // --- creating -------------------------------------------------------------------------------
@@ -488,8 +500,12 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={24} size={1.5} />
-          <Controls showInteractive={false} position="bottom-left" />
-          <MiniMap pannable zoomable position="bottom-right" />
+          <Controls showInteractive={false} position="bottom-left">
+            <ControlButton onClick={toggleMinimap} title={minimap ? 'Hide the minimap' : 'Show the minimap'} aria-label={minimap ? 'Hide the minimap' : 'Show the minimap'} aria-pressed={minimap}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5 5.5 2l5 1.5 4-1.5v10.5l-4 1.5-5-1.5-4 1.5zM5.5 2v10.5M10.5 3.5V14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg>
+            </ControlButton>
+          </Controls>
+          {minimap && <MiniMap pannable zoomable position="bottom-right" />}
         </ReactFlow>
 
         {tool === 'pen' && (

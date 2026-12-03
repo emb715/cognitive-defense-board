@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { layoutFlow, layoutSequence, parseSequence } from '../src/diagrams.ts'
+import { areaStats, layoutFlow, layoutSequence, layoutTreemap, parseSequence } from '../src/diagrams.ts'
 
 describe('diagram geometry', () => {
   test('flows that loop still give whole numbers, with no empty column', () => {
@@ -23,5 +23,21 @@ describe('diagram geometry', () => {
     assert.equal(l.actors.length, 2)
     assert.ok(l.steps[1]!.self, 'a step to the same part loops back')
     assert.ok(l.steps[1]!.y > l.steps[0]!.y)
+  })
+
+  test('the heat map: tiles fill the space, sized by value, never overlapping; zeros get none', () => {
+    const tiles = layoutTreemap([{ id: 'a', value: 600 }, { id: 'b', value: 300 }, { id: 'c', value: 100 }, { id: 'z', value: 0 }], 1000, 300)
+    assert.deepEqual(tiles.map(t => t.id), ['a', 'b', 'c'])
+    const area = (id: string) => { const t = tiles.find(x => x.id === id)!; return t.w * t.h }
+    assert.ok(Math.abs(area('a') / (1000 * 300) - 0.6) < 1e-9 && Math.abs(area('c') / (1000 * 300) - 0.1) < 1e-9, 'area is proportional to value')
+    for (const t of tiles) assert.ok(t.x >= -1e-9 && t.y >= -1e-9 && t.x + t.w <= 1000 + 1e-9 && t.y + t.h <= 300 + 1e-9, 'inside the frame')
+    for (const a of tiles) for (const b of tiles) if (a !== b) assert.ok(a.x + a.w <= b.x + 1e-9 || b.x + b.w <= a.x + 1e-9 || a.y + a.h <= b.y + 1e-9 || b.y + b.h <= a.y + 1e-9, 'no overlap')
+    assert.deepEqual(layoutTreemap([], 100, 100), [])
+  })
+
+  test('an area card\'s numbers read back', () => {
+    assert.deepEqual(areaStats('Quests run here.\n12 files, +340 −20, 5 commits\n· a.rs'), { files: 12, additions: 340, deletions: 20, commits: 5 })
+    assert.deepEqual(areaStats('1 file, +3 −0, 1 commit'), { files: 1, additions: 3, deletions: 0, commits: 1 })
+    assert.equal(areaStats('no numbers'), null)
   })
 })

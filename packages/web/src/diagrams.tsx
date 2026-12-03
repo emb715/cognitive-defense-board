@@ -1,4 +1,4 @@
-import { layoutFlow, layoutSequence, parseSequence, type FlowInput } from '../../core/src/diagrams.ts'
+import { HEAT_SHAPE, areaStats, layoutFlow, layoutSequence, layoutTreemap, parseSequence, type FlowInput } from '../../core/src/diagrams.ts'
 import type { Item } from '../../core/src/types.ts'
 import type { CitationInfo } from './api.ts'
 
@@ -93,6 +93,46 @@ export function SequenceDiagram({ body, evidence, citations, open }: { body: str
               <line x1={st.x1} y1={st.y} x2={st.x2 + (st.x2 > st.x1 ? -4 : 4)} y2={st.y} markerEnd="url(#seq-arrow)" />
             )}
             <text x={st.textX} y={st.y - 6} textAnchor="middle">{st.text}</text>
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+export type HeatTile = { id: string; name: string; files: number; additions: number; deletions: number; status?: string }
+
+/** For the change map's heat-map card: the area cards in its section, with their numbers and standing. */
+export function heatFor(items: Item[], lead: Item): HeatTile[] {
+  if (lead.kind !== 'card') return []
+  return items.flatMap(i => {
+    if (i.kind !== 'card' || i.role !== 'area' || i.id === lead.id || i.group !== lead.group) return []
+    const stats = areaStats(i.body)
+    return stats ? [{ id: i.id, name: i.title, files: stats.files, additions: stats.additions, deletions: stats.deletions, status: i.status }] : []
+  })
+}
+
+const STANDING: Record<string, string> = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" }
+
+/** One tile per area, sized by lines changed and coloured by how it was defended. A tile takes you to its card. */
+export function HeatMap({ tiles, go }: { tiles: HeatTile[]; go: (id: string) => void }) {
+  const { w: W, h: H } = HEAT_SHAPE
+  const laid = layoutTreemap(tiles.map(t => ({ id: t.id, value: t.additions + t.deletions })), W, H)
+  return (
+    <svg className="heat" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${tiles.length} areas by lines changed`}>
+      {laid.map(r => {
+        const t = tiles.find(x => x.id === r.id)!
+        const roomy = r.w > 90 && r.h > 44
+        return (
+          <g key={r.id} className="tile" data-status={t.status ?? 'unasked'} onClick={() => go(r.id)}>
+            <title>{`${t.name}\n${t.files} file${t.files === 1 ? '' : 's'}, +${t.additions} −${t.deletions}\n${t.status ? STANDING[t.status] : 'Not asked yet'}\nClick to go to its card`}</title>
+            <rect x={r.x + 2} y={r.y + 2} width={Math.max(0, r.w - 4)} height={Math.max(0, r.h - 4)} rx={6} />
+            {roomy && (
+              <>
+                <text x={r.x + 10} y={r.y + 22} className="tile-name">{t.name.length * 7.5 > r.w - 16 ? `…${t.name.slice(-Math.max(4, Math.floor((r.w - 24) / 7.5)))}` : t.name}</text>
+                <text x={r.x + 10} y={r.y + 40} className="tile-stat">{`+${t.additions} −${t.deletions}`}</text>
+              </>
+            )}
           </g>
         )
       })}

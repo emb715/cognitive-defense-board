@@ -11,7 +11,7 @@ import { buildPack, type EvidencePack } from './pack.ts'
 import { dependentsOf, type ImpactCard } from './dependents.ts'
 import { anchorSequences } from './anchors.ts'
 import { dataHome } from '../db.ts'
-import { layoutFlow, layoutSequence } from '../diagrams.ts'
+import { HEAT_SHAPE, HEAT_TITLE, layoutFlow, layoutSequence } from '../diagrams.ts'
 
 type Placed = ItemData & { id: string }
 /** `size`: a card drawn as a diagram, sized to it; it takes a row of its own. */
@@ -81,6 +81,12 @@ function diagramSize(d: { width: number; height: number }, text = ''): { w: numb
   const w = Math.min(1600, Math.max(CARD_W, d.width + CHROME.pad))
   const scale = Math.min(1, (w - CHROME.pad) / d.width)
   return { w, h: Math.round(CHROME.head + d.height * scale + textHeight(text, w) + CHROME.cites) }
+}
+
+/** The heat-map card at a given width: the tiles keep the drawing's 10:3 shape, the legend under them. */
+const HEAT_LEGEND = "Each tile is an area, sized by lines changed. Its colour is how you defended it: green defended, amber shaky, red can't explain, grey not asked yet. Click a tile to go to its card."
+function heatSize(w: number): { w: number; h: number } {
+  return { w, h: Math.round(CHROME.head + ((w - CHROME.pad) * HEAT_SHAPE.h) / HEAT_SHAPE.w + textHeight(HEAT_LEGEND, w) + CHROME.cites) }
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -182,7 +188,15 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
   }
 
   if (map.areas.length) {
-    const areas = place(section(`Change map${map.otherFiles ? ` (and ${plural(map.otherFiles, 'file')} elsewhere)` : ''}`, 'blue', areaCards(map, findings), 4, 0, y))
+    // A heat map first: one tile per area, sized by lines changed (the board draws it from the area cards).
+    const heat: Card = {
+      title: HEAT_TITLE,
+      body: HEAT_LEGEND,
+      role: 'area',
+      evidence: [...new Set(map.areas.flatMap(a => a.evidence.slice(0, 2)))].slice(0, 12),
+      size: heatSize(Math.min(4, map.areas.length) * CARD_W + (Math.min(4, map.areas.length) - 1) * GAP)
+    }
+    const areas = place(section(`Change map${map.otherFiles ? ` (and ${plural(map.otherFiles, 'file')} elsewhere)` : ''}`, 'blue', [...(map.areas.length > 1 ? [heat] : []), ...areaCards(map, findings)], 4, 0, y))
     for (const c of map.connections) {
       const from = areas.ids.get(c.from)
       const to = areas.ids.get(c.to)

@@ -79,6 +79,8 @@ snapshots agents read.
      and each sequence card draws its walk-through as lifelines; a step linked to code opens that
      line when clicked. Both are drawn from the board's own cards and arrows (same drawing as the
      brief), so editing a part or an arrow redraws them, and both are hidden while a drill runs.
+   - **A heat map** leads the change map: one tile per area, sized by lines changed and coloured by
+     how you defended it (green, amber, red; grey until asked). A tile takes you to its area card.
    - **Sequences**: 1–3 key scenarios walked step by step, each step at the line of code that does
      it. The model names the file and function; the board finds the line in the code at the
      change's last commit, so a step can't cite code that isn't there. It reads loose names

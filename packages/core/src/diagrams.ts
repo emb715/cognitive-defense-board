@@ -138,3 +138,70 @@ export function layoutSequence(steps: SequenceStepInput[]): SequenceLayout {
     })
   }
 }
+
+/** The change map's heat-map card: drawn from the area cards beside it, and not an area itself. */
+export const HEAT_TITLE = 'Where it changed'
+/** The heat map's drawing size; the card keeps this shape. */
+export const HEAT_SHAPE = { w: 1000, h: 300 }
+
+/** An area card's numbers, from the line the board writes: `12 files, +340 −20, 5 commits`. */
+export function areaStats(body: string): { files: number; additions: number; deletions: number; commits: number } | null {
+  const m = /^(\d+) files?, \+(\d+) −(\d+), (\d+) commits?$/m.exec(body)
+  return m ? { files: Number(m[1]), additions: Number(m[2]), deletions: Number(m[3]), commits: Number(m[4]) } : null
+}
+
+export type Tile = { id: string; x: number; y: number; w: number; h: number }
+
+/**
+ * A squarified treemap: rectangles with areas proportional to `value`, kept as close to square as
+ * the space allows, largest first. Zero and negative values get no tile.
+ */
+export function layoutTreemap(items: Array<{ id: string; value: number }>, width: number, height: number): Tile[] {
+  const list = items.filter(i => i.value > 0).sort((a, b) => b.value - a.value)
+  const total = list.reduce((n, i) => n + i.value, 0)
+  if (!total || width <= 0 || height <= 0) return []
+  const scale = (width * height) / total
+  const out: Tile[] = []
+  let rect = { x: 0, y: 0, w: width, h: height }
+  let row: Array<{ id: string; area: number }> = []
+  const worst = (r: typeof row, side: number) => {
+    const s = r.reduce((n, i) => n + i.area, 0)
+    const max = Math.max(...r.map(i => i.area))
+    const min = Math.min(...r.map(i => i.area))
+    return Math.max((side * side * max) / (s * s), (s * s) / (side * side * min))
+  }
+  const lay = (r: typeof row) => {
+    const s = r.reduce((n, i) => n + i.area, 0)
+    if (rect.w >= rect.h) {
+      // A column on the left of the remaining space.
+      const w = s / rect.h
+      let y = rect.y
+      for (const i of r) {
+        const h = i.area / w
+        out.push({ id: i.id, x: rect.x, y, w, h })
+        y += h
+      }
+      rect = { x: rect.x + w, y: rect.y, w: rect.w - w, h: rect.h }
+    } else {
+      // A row along the top.
+      const h = s / rect.w
+      let x = rect.x
+      for (const i of r) {
+        const w = i.area / h
+        out.push({ id: i.id, x, y: rect.y, w, h })
+        x += w
+      }
+      rect = { x: rect.x, y: rect.y + h, w: rect.w, h: rect.h - h }
+    }
+  }
+  for (const item of list.map(i => ({ id: i.id, area: i.value * scale }))) {
+    const side = Math.min(rect.w, rect.h)
+    if (row.length === 0 || worst([...row, item], side) <= worst(row, side)) row.push(item)
+    else {
+      lay(row)
+      row = [item]
+    }
+  }
+  if (row.length) lay(row)
+  return out
+}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { EvidenceStore } from '../src/evidence/store.ts'
+import { DefenseStore } from '../src/defense/defense.ts'
 import type { EvidenceRecord } from '../src/evidence/types.ts'
 import type { ModelRunner } from '../src/model.ts'
 import { areaOf, changeMap, episodes } from '../src/whathappened/analyze.ts'
@@ -163,6 +164,10 @@ describe('building the board', () => {
       .sort((a, b) => (a.kind === 'group' && b.kind === 'group' ? a.y - b.y || a.x - b.x : 0))
       .map(g => (g.kind === 'group' ? g.title : ''))
     assert.deepEqual(groups, ['Summary', 'Change map', 'Decisions', 'Invariants and contracts', 'Risks, loose ends and follow-ups', 'Timeline'].filter(t => groups.includes(t)))
+    const heat = byRole('area').find(c => c.kind === 'card' && c.title === 'Where it changed')!
+    const areaCardsOnly = byRole('area').filter(c => c !== heat)
+    assert.ok(heat && heat.kind === 'card' && areaCardsOnly.every(c => c.y > heat.y), 'the heat map leads the change map')
+    assert.ok(!new DefenseStore(store.db).standings(change.id, result.board).some(s => s.area === 'Where it changed'), 'the heat map is not an area of its own')
     const together = result.board.items.find(i => i.kind === 'arrow' && i.label?.startsWith('changed together'))
     assert.ok(together && together.kind === 'arrow' && together.evidence?.length, 'a change-map arrow cites the commits the areas share')
 

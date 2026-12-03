@@ -1,3 +1,4 @@
+import { HEAT_TITLE } from '../diagrams.ts'
 import type { DatabaseSync } from 'node:sqlite'
 import { cite, githubRepoFrom } from '../evidence/provenance.ts'
 import type { EvidenceStore } from '../evidence/store.ts'
@@ -322,7 +323,7 @@ export class DefenseStore {
         if (!prev || prev.at < a.at) latest.set(q.id, { area: q.area, score: a.grade.score, at: a.at })
       }
     }
-    const areas = new Set(cards(board).filter(c => c.role === 'area').map(c => c.title))
+    const areas = new Set(cards(board).filter(c => c.role === 'area' && c.title !== HEAT_TITLE).map(c => c.title))
     for (const c of cards(board)) if (c.area && c.role !== 'study') areas.add(c.area)
     for (const v of latest.values()) areas.add(v.area)
     return [...areas].sort().map(area => {
