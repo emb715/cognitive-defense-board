@@ -84,6 +84,9 @@ snapshots agents read.
    - **A dependency graph** leads System impact: outside areas that depend on the change on the
      left, the changed areas they reach into on the right, lines as thick as the uses found
      (dashed boxes were found by name only). Each box takes you to its card.
+   - **A timeline strip** leads the timeline: one column per day (per week on long changes), one
+     lane each for sessions, commits, PRs, review comments and failed checks, dots sized by count.
+     A column takes you to that day's card.
    - **Sequences**: 1–3 key scenarios walked step by step, each step at the line of code that does
      it. The model names the file and function; the board finds the line in the code at the
      change's last commit, so a step can't cite code that isn't there. It reads loose names

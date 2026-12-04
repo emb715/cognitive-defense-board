@@ -263,3 +263,52 @@ export function layoutImpact(cards: Array<{ id: string; area: string; places: nu
   }
   return { width, height, box: { w: W, h: H }, outside: left, inside: right, edges }
 }
+
+/** The timeline's strip card: drawn from the day (or week) cards beside it. */
+export const TIMELINE_TITLE = 'How the work went'
+
+export const LANES = [
+  { key: 'sessions', label: 'Sessions' },
+  { key: 'commits', label: 'Commits' },
+  { key: 'prs', label: 'PRs' },
+  { key: 'reviews', label: 'Review comments' },
+  { key: 'failed', label: 'Failed checks' }
+] as const
+export type LaneKey = (typeof LANES)[number]['key']
+
+/** A timeline card's counts, read back from the lines the board writes for each episode. */
+export function episodeStats(body: string): Record<LaneKey, number> {
+  const n = (re: RegExp) => Number(re.exec(body)?.[1] ?? 0)
+  const prLines = body.split('\n').filter(l => /^(Merged|Opened|Closed) /.test(l)).length
+  return {
+    sessions: n(/^(\d+) sessions?\b/m),
+    commits: n(/^(\d+) commits?:/m),
+    prs: prLines + n(/^and (\d+) more PRs$/m),
+    reviews: n(/^(\d+) review comments?$/m),
+    failed: n(/^(\d+) failed checks?:/m)
+  }
+}
+
+export type TimelineLayout = {
+  width: number
+  height: number
+  lanes: Array<{ key: LaneKey; label: string; y: number }>
+  columns: Array<{ id: string; label: string; x: number; dots: Array<{ key: LaneKey; n: number; r: number; y: number }> }>
+}
+
+/** One column per episode in order, one lane per kind of activity; a dot's area grows with its count. */
+export function layoutTimeline(episodes: Array<{ id: string; label: string; stats: Record<LaneKey, number> }>): TimelineLayout {
+  const LEFT = 150
+  const COL = 120
+  const LANE = 56
+  const TOP = 40
+  const lanes = LANES.filter(l => episodes.some(e => e.stats[l.key] > 0)).map((l, i) => ({ key: l.key, label: l.label, y: TOP + i * LANE + LANE / 2 }))
+  const max = Math.max(1, ...episodes.flatMap(e => lanes.map(l => e.stats[l.key])))
+  const columns = episodes.map((e, i) => ({
+    id: e.id,
+    label: e.label,
+    x: LEFT + i * COL + COL / 2,
+    dots: lanes.filter(l => e.stats[l.key] > 0).map(l => ({ key: l.key, n: e.stats[l.key], r: 7 + 17 * Math.sqrt(e.stats[l.key] / max), y: l.y }))
+  }))
+  return { width: LEFT + episodes.length * COL + 20, height: TOP + lanes.length * LANE + 10, lanes, columns }
+}

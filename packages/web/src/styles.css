@@ -14,7 +14,8 @@
  *                  .question and .grade (a Defense drill), .closed-book (hides answers while drilling),
  *                  .edge-label (an arrow's label, with the sources that back it),
  *                  .card-figure (a card drawn as a diagram: .diagram for parts and flows, .sequence for lifelines,
- *                  .heat for the change map's tiles, .impact for what depends on the change)
+ *                  .heat for the change map's tiles, .impact for what depends on the change,
+ *                  .strip for activity by day)
  *   4. Deltas      scoped adjustments, and the overrides of the canvas library (xyflow).
  *
  * Adding a pattern: name the job, add it to the list above, use tokens only.
@@ -291,6 +292,17 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 .impact .arrowhead { fill: var(--ink-3); }
 .impact .node-name { font-size: 13px; font-weight: 600; fill: var(--ink); }
 .impact .node-stat { font-size: 11.5px; fill: var(--ink-2); }
+.strip .lane line { stroke: var(--line); stroke-dasharray: 3 4; }
+.strip .lane text { font-size: 12px; fill: var(--ink-2); }
+.strip .period { cursor: pointer; }
+.strip .period .hit { fill: transparent; }
+.strip .period:hover .hit { fill: color-mix(in srgb, var(--accent) 8%, transparent); }
+.strip .period-label { font-size: 12px; font-weight: 600; fill: var(--ink); }
+.strip .dot circle { fill: color-mix(in srgb, var(--accent) 30%, var(--surface)); stroke: var(--accent); }
+.strip .dot[data-lane='prs'] circle { fill: color-mix(in srgb, var(--ok) 30%, var(--surface)); stroke: var(--ok); }
+.strip .dot[data-lane='reviews'] circle { fill: color-mix(in srgb, var(--warn) 30%, var(--surface)); stroke: var(--warn); }
+.strip .dot[data-lane='failed'] circle { fill: color-mix(in srgb, var(--danger) 30%, var(--surface)); stroke: var(--danger); }
+.strip .dot text { font-size: 11px; font-weight: 600; fill: var(--ink); }
 
 /* A group: a titled frame behind its members. */
 .frame {

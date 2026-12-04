@@ -155,7 +155,9 @@ describe('building the board', () => {
     assert.equal(byRole('summary').length, 1)
     assert.ok(byRole('area').length >= 3, 'one card per area')
     assert.ok(byRole('area').every(c => c.kind === 'card' && c.evidence?.length), 'area cards always cite their file changes')
-    assert.ok(byRole('timeline').length === 2)
+    const strip = byRole('timeline').find(c => c.kind === 'card' && c.title === 'How the work went')
+    assert.ok(strip, 'two days get a strip')
+    assert.equal(byRole('timeline').filter(c => c !== strip).length, 2, 'one card per day')
     const invariant = byRole('invariant')[0]!
     assert.ok(invariant.kind === 'card' && !invariant.evidence, 'an unsupported finding carries no evidence, so it reads as inferred')
     assert.equal(result.inferred, 2)

@@ -1,4 +1,4 @@
-import { HEAT_SHAPE, HEAT_TITLE, areaStats, impactStats, layoutFlow, layoutImpact, layoutSequence, layoutTreemap, parseSequence, type FlowInput } from '../../core/src/diagrams.ts'
+import { HEAT_SHAPE, HEAT_TITLE, LANES, areaStats, episodeStats, impactStats, layoutFlow, layoutImpact, layoutTimeline, layoutSequence, layoutTreemap, parseSequence, type FlowInput } from '../../core/src/diagrams.ts'
 import type { Item } from '../../core/src/types.ts'
 import type { CitationInfo } from './api.ts'
 
@@ -190,6 +190,45 @@ export function ImpactGraph({ cards, areaCard, go }: { cards: ImpactCard[]; area
           </g>
         )
       })}
+    </svg>
+  )
+}
+
+export type Episode = { id: string; label: string; stats: ReturnType<typeof episodeStats> }
+
+/** For the timeline's strip card: the day cards in its section, in board order (left to right, top to bottom). */
+export function timelineFor(items: Item[], lead: Item): Episode[] {
+  if (lead.kind !== 'card') return []
+  return items
+    .filter((i): i is Extract<Item, { kind: 'card' }> => i.kind === 'card' && i.role === 'timeline' && i.id !== lead.id && i.group === lead.group)
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map(c => ({ id: c.id, label: c.title, stats: episodeStats(c.body) }))
+}
+
+/** Activity by day and kind: a column per day, a lane per kind, dots sized by count. A column goes to its day. */
+export function TimelineStrip({ episodes, go }: { episodes: Episode[]; go: (id: string) => void }) {
+  const l = layoutTimeline(episodes)
+  return (
+    <svg className="strip" viewBox={`0 0 ${l.width} ${l.height}`} role="img" aria-label={`Activity over ${episodes.length} periods`}>
+      {l.lanes.map(lane => (
+        <g key={lane.key} className="lane">
+          <line x1={140} x2={l.width - 10} y1={lane.y} y2={lane.y} />
+          <text x={10} y={lane.y + 4}>{lane.label}</text>
+        </g>
+      ))}
+      {l.columns.map(c => (
+        <g key={c.id} className="period" onClick={() => go(c.id)}>
+          <title>{`${c.label}\n${c.dots.map(d => `${d.n} ${LANES.find(x => x.key === d.key)!.label.toLowerCase()}`).join(', ') || 'no activity counted'}\nClick to go to this day`}</title>
+          <rect x={c.x - 56} y={4} width={112} height={l.height - 8} rx={8} className="hit" />
+          <text x={c.x} y={24} textAnchor="middle" className="period-label">{c.label.replace(/^week of /, 'wk ')}</text>
+          {c.dots.map(d => (
+            <g key={d.key} className="dot" data-lane={d.key}>
+              <circle cx={c.x} cy={d.y} r={d.r} />
+              <text x={c.x} y={d.y + 4} textAnchor="middle">{d.n}</text>
+            </g>
+          ))}
+        </g>
+      ))}
     </svg>
   )
 }

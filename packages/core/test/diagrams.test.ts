@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { areaStats, impactStats, layoutFlow, layoutImpact, layoutSequence, layoutTreemap, parseSequence } from '../src/diagrams.ts'
+import { areaStats, episodeStats, impactStats, layoutFlow, layoutImpact, layoutSequence, layoutTimeline, layoutTreemap, parseSequence } from '../src/diagrams.ts'
 
 describe('diagram geometry', () => {
   test('flows that loop still give whole numbers, with no empty column', () => {
@@ -54,5 +54,20 @@ describe('diagram geometry', () => {
     const thick = l.edges.find(e => e.from === 'a' && e.to === 'server/core')!
     const thin = l.edges.find(e => e.from === 'b')!
     assert.ok(thick.width > thin.width, 'more places, thicker line')
+  })
+
+  test('a timeline card\'s counts read back, and the strip only draws lanes that have activity', () => {
+    const day = episodeStats('2 sessions, starting with "port quests"\n27 commits: a; b; …\nMerged #291 rules\nOpened #298 server\nand 3 more PRs\n4 review comments\n2 failed checks: validate')
+    assert.deepEqual(day, { sessions: 2, commits: 27, prs: 5, reviews: 4, failed: 2 })
+    const quiet = episodeStats('2 failed checks: validate')
+    assert.deepEqual(quiet, { sessions: 0, commits: 0, prs: 0, reviews: 0, failed: 2 })
+    const l = layoutTimeline([{ id: 'a', label: '2026-11-30', stats: day }, { id: 'b', label: '2026-12-01', stats: quiet }])
+    assert.deepEqual(l.lanes.map(x => x.key), ['sessions', 'commits', 'prs', 'reviews', 'failed'])
+    assert.deepEqual(l.columns.map(c => c.dots.length), [5, 1])
+    const commits = l.columns[0]!.dots.find(d => d.key === 'commits')!
+    const failed = l.columns[0]!.dots.find(d => d.key === 'failed')!
+    assert.ok(commits.r > failed.r, 'more activity, bigger dot')
+    assert.ok(l.columns[1]!.x > l.columns[0]!.x)
+    assert.deepEqual(layoutTimeline([{ id: 'x', label: 'd', stats: quiet }]).lanes.map(x => x.key), ['failed'])
   })
 })

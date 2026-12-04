@@ -11,7 +11,7 @@ import { buildPack, type EvidencePack } from './pack.ts'
 import { dependentsOf, type ImpactCard } from './dependents.ts'
 import { anchorSequences } from './anchors.ts'
 import { dataHome } from '../db.ts'
-import { HEAT_SHAPE, HEAT_TITLE, IMPACT_TITLE, impactStats, layoutFlow, layoutImpact, layoutSequence } from '../diagrams.ts'
+import { HEAT_SHAPE, HEAT_TITLE, IMPACT_TITLE, TIMELINE_TITLE, episodeStats, impactStats, layoutFlow, layoutImpact, layoutSequence, layoutTimeline } from '../diagrams.ts'
 
 type Placed = ItemData & { id: string }
 /** `size`: a card drawn as a diagram, sized to it; it takes a row of its own. */
@@ -92,6 +92,8 @@ function heatSize(w: number): { w: number; h: number } {
 }
 
 const IMPACT_LEGEND = 'Left: code outside the change that depends on it, by area. Right: the changed areas it reaches into. Thicker lines, more places. Click an area to go to its card.'
+
+const TIMELINE_LEGEND = 'One column per day (per week on long changes), one row per kind of activity; bigger dots, more of it. Click a column to go to that day.'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -282,7 +284,17 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
 
   if (timeline.length) {
     const cards: Card[] = timeline.map((e, i) => ({ key: String(i), title: e.label, body: e.lines.join('\n') || 'Activity', role: 'timeline', evidence: e.evidence }))
-    const s = place(section('Timeline', 'yellow', cards, Math.min(5, cards.length), 0, y))
+    // A strip first, when there is more than one day: activity by day and kind (drawn from these cards).
+    const cols = Math.min(5, cards.length)
+    const strip: Card[] = []
+    if (cards.length > 1) {
+      const l = layoutTimeline(cards.map((c, i) => ({ id: String(i), label: c.title, stats: episodeStats(c.body) })))
+      // Its own drawing's width: a two-day strip stays small instead of stretching to the row.
+      const w = Math.max(CARD_W, Math.min(1600, l.width + CHROME.pad))
+      const evidence = [...new Set(timeline.flatMap(e => e.evidence.slice(0, 2)))].slice(0, 12)
+      strip.push({ title: TIMELINE_TITLE, body: TIMELINE_LEGEND, role: 'timeline', evidence, size: { w, h: Math.round(CHROME.head + ((w - CHROME.pad) * l.height) / l.width + textHeight(TIMELINE_LEGEND, w) + citesHeight(evidence.length, w)) } })
+    }
+    const s = place(section('Timeline', 'yellow', [...strip, ...cards], cols, 0, y))
     for (let i = 1; i < cards.length; i += 1) {
       const from = s.ids.get(String(i - 1))
       const to = s.ids.get(String(i))

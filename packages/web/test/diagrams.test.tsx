@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import type { Item } from '../../core/src/types.ts'
-import { FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, flowDiagrams, heatFor, impactFor } from '../src/diagrams.tsx'
+import { FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, TimelineStrip, flowDiagrams, heatFor, impactFor, timelineFor } from '../src/diagrams.tsx'
 
 const card = (id: string, title: string, body: string, extra: Partial<Item> = {}): Item =>
   ({ id, kind: 'card', by: 'claude', role: 'overview', title, body, group: 'g', x: 0, y: 0, w: 340, h: 200, z: 0, rev: 0, ...extra }) as Item
@@ -69,5 +69,18 @@ describe('diagrams drawn from the board', () => {
     ;(container.querySelector('.changed') as SVGGElement).dispatchEvent(new MouseEvent('click', { bubbles: true }))
     expect(go.mock.calls).toEqual([['d'], ['ac']])
     expect(container.querySelectorAll('.use')).toHaveLength(1)
+  })
+
+  test('the timeline strip takes the day cards in board order and a column goes to its day', () => {
+    const lead = card('s', 'How the work went', 'legend', { role: 'timeline' } as Partial<Item>)
+    const later = card('d2', '2026-12-01', '2 failed checks: validate', { role: 'timeline', x: 400 } as Partial<Item>)
+    const first = card('d1', '2026-11-30', '27 commits: a\nMerged #291 rules', { role: 'timeline', x: 0 } as Partial<Item>)
+    const days = timelineFor([lead, later, first], lead)
+    expect(days.map(d => d.id)).toEqual(['d1', 'd2'])
+    const go = vi.fn()
+    const { container } = render(<TimelineStrip episodes={days} go={go} />)
+    expect([...container.querySelectorAll('.lane text')].map(t => t.textContent)).toEqual(['Commits', 'PRs', 'Failed checks'])
+    ;(container.querySelectorAll('.period')[1] as SVGGElement).dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(go).toHaveBeenCalledWith('d2')
   })
 })
