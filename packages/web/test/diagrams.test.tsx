@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import type { Item } from '../../core/src/types.ts'
-import { FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, TimelineStrip, flowDiagrams, heatFor, impactFor, timelineFor } from '../src/diagrams.tsx'
+import { DiffView, FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, TimelineStrip, flowDiagrams, heatFor, impactFor, timelineFor } from '../src/diagrams.tsx'
 
 const card = (id: string, title: string, body: string, extra: Partial<Item> = {}): Item =>
   ({ id, kind: 'card', by: 'claude', role: 'overview', title, body, group: 'g', x: 0, y: 0, w: 340, h: 200, z: 0, rev: 0, ...extra }) as Item
@@ -82,5 +82,15 @@ describe('diagrams drawn from the board', () => {
     expect([...container.querySelectorAll('.lane text')].map(t => t.textContent)).toEqual(['Commits', 'PRs', 'Failed checks'])
     ;(container.querySelectorAll('.period')[1] as SVGGElement).dispatchEvent(new MouseEvent('click', { bubbles: true }))
     expect(go).toHaveBeenCalledWith('d2')
+  })
+
+  test('a diff card draws old and new side by side', () => {
+    const body = ['modified · +1 −1 · run global quests', '@@ -10,2 +10,2 @@ fn tick()', ' let now = clock();', '-if now > end {', '+if now >= end {', '… more in the commit'].join('\n')
+    const { container } = render(<DiffView body={body} />)
+    expect(container.querySelector('.diff-summary')!.textContent).toBe('modified · +1 −1 · run global quests')
+    expect(container.querySelector('.code.del')!.textContent).toBe('if now > end {')
+    expect(container.querySelector('.code.add')!.textContent).toBe('if now >= end {')
+    expect([...container.querySelectorAll('.ln')].map(td => td.textContent)).toEqual(['10', '10', '11', '11'])
+    expect(container.textContent).toMatch(/More in the commit/)
   })
 })

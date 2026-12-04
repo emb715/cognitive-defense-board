@@ -90,3 +90,38 @@ export function diffsOf(records: EvidenceRecord[], max = 6): FileDiff[] {
     }
   })
 }
+
+const STATUS_WORD: Record<string, string> = { A: 'new file', D: 'deleted', R: 'renamed', M: 'modified' }
+
+/**
+ * A diff as a board card's body: a summary line, then the hunks as unified diff lines, kept under
+ * `limit` characters; a cut says so. `splitHunks` reads it back.
+ */
+export function diffCardBody(d: FileDiff, limit = 3800): string {
+  const out = [`${STATUS_WORD[d.status] ?? 'modified'} · +${d.additions} −${d.deletions} · ${d.commit}`]
+  let size = out[0]!.length
+  let cut = d.more > 0 || d.hunks.some(h => h.cut)
+  const add = (line: string) => {
+    if (size + line.length + 1 > limit) return false
+    out.push(line)
+    size += line.length + 1
+    return true
+  }
+  done: for (const h of d.hunks) {
+    if (!add(h.header)) {
+      cut = true
+      break
+    }
+    for (const r of h.rows) {
+      const lines = r.old && r.new && !r.old.changed ? [` ${r.old.text}`] : [...(r.old ? [`-${r.old.text}`] : []), ...(r.new ? [`+${r.new.text}`] : [])]
+      for (const line of lines) {
+        if (!add(line)) {
+          cut = true
+          break done
+        }
+      }
+    }
+  }
+  if (cut) out.push('… more in the commit')
+  return out.join('\n')
+}

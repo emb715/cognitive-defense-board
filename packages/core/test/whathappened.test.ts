@@ -155,6 +155,8 @@ describe('building the board', () => {
     assert.equal(byRole('summary').length, 1)
     assert.ok(byRole('area').length >= 3, 'one card per area')
     assert.ok(byRole('area').every(c => c.kind === 'card' && c.evidence?.length), 'area cards always cite their file changes')
+    const diff = byRole('diff')
+    assert.ok(diff.length >= 1 && diff.every(c => c.kind === 'card' && c.evidence?.length === 1), 'each before/after card cites its file change')
     const strip = byRole('timeline').find(c => c.kind === 'card' && c.title === 'How the work went')
     assert.ok(strip, 'two days get a strip')
     assert.equal(byRole('timeline').filter(c => c !== strip).length, 2, 'one card per day')
@@ -165,7 +167,7 @@ describe('building the board', () => {
       .filter(i => i.kind === 'group')
       .sort((a, b) => (a.kind === 'group' && b.kind === 'group' ? a.y - b.y || a.x - b.x : 0))
       .map(g => (g.kind === 'group' ? g.title : ''))
-    assert.deepEqual(groups, ['Summary', 'Change map', 'Decisions', 'Invariants and contracts', 'Risks, loose ends and follow-ups', 'Timeline'].filter(t => groups.includes(t)))
+    assert.deepEqual(groups, ['Summary', 'Change map', 'Before and after', 'Decisions', 'Invariants and contracts', 'Risks, loose ends and follow-ups', 'Timeline'].filter(t => groups.includes(t)))
     const heat = byRole('area').find(c => c.kind === 'card' && c.title === 'Where it changed')!
     const areaCardsOnly = byRole('area').filter(c => c !== heat)
     assert.ok(heat && heat.kind === 'card' && areaCardsOnly.every(c => c.y > heat.y), 'the heat map leads the change map')

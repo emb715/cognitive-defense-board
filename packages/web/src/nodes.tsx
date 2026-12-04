@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, type KeyboardEvent } from
 import type { CardRole, Item } from '../../core/src/types.ts'
 import type { FlowInput } from '../../core/src/diagrams.ts'
 import type { CitationInfo } from './api.ts'
-import { FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, TimelineStrip, type Episode, type HeatTile, type impactFor } from './diagrams.tsx'
+import { DiffView, FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, TimelineStrip, type Episode, type HeatTile, type impactFor } from './diagrams.tsx'
 
 /** What a node can ask the board to do. Provided once by the canvas. */
 export type NodeActions = {
@@ -196,10 +196,10 @@ export function FrameNode({ id, data, selected }: NodeProps<ItemNode>) {
 const ROLE_LABEL: Partial<Record<CardRole, string>> = {
   overview: 'How it works', sequence: 'Sequence', requirement: 'Asked for', impact: 'Impact', data: 'Data structure', boundary: 'Trust boundary', failure: 'Failure mode',
   area: 'Area', decision: 'Decision', invariant: 'Invariant', risk: 'Risk', loose_end: 'Loose end', follow_up: 'Follow-up',
-  plan: 'Plan vs. actual', timeline: 'Timeline', summary: 'Summary', study: 'Study', answer: 'Answer', brief: 'Brief'
+  plan: 'Plan vs. actual', timeline: 'Timeline', summary: 'Summary', study: 'Study', answer: 'Answer', brief: 'Brief', diff: 'Before/after'
 }
 /** Findings must show their evidence; a finding with none says so. Delivered results cite inside their text. */
-const CITED_ROLES = new Set<CardRole>(['overview', 'sequence', 'requirement', 'impact', 'data', 'boundary', 'failure', 'area', 'decision', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'summary', 'study'])
+const CITED_ROLES = new Set<CardRole>(['diff', 'overview', 'sequence', 'requirement', 'impact', 'data', 'boundary', 'failure', 'area', 'decision', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'summary', 'study'])
 const STATUS_LABEL = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" } as const
 
 export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
@@ -223,6 +223,10 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
         {editingId === id ? (
           <div className="card-body">
             <InlineEdit value={item.body} onDone={body => (body !== item.body ? commit(id, { body }) : stopEditing())} />
+          </div>
+        ) : item.role === 'diff' ? (
+          <div className="card-body card-figure nowheel">
+            <DiffView body={item.body} />
           </div>
         ) : timelineFor(id) ? (
           <div className="card-body card-figure nowheel">

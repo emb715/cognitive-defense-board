@@ -3,7 +3,7 @@ import { describe, test } from 'node:test'
 import { answerKey } from '../src/defense/answers.ts'
 import { toBriefHtml, toBriefMarkdown } from '../src/defense/brief.ts'
 import { DefenseStore } from '../src/defense/defense.ts'
-import { diffsOf, splitHunks } from '../src/defense/diffs.ts'
+import { diffCardBody, diffsOf, splitHunks } from '../src/defense/diffs.ts'
 import { EvidenceStore } from '../src/evidence/store.ts'
 import type { EvidenceRecord } from '../src/evidence/types.ts'
 import { freshStore } from './helpers.ts'
@@ -74,5 +74,16 @@ describe('before and after from the real diff', () => {
     const md = toBriefMarkdown(key)
     assert.match(md, /^````diff$/m, 'fence longer than the triple backticks in the code')
     assert.match(md, /^\+const s = "```";$/m)
+  })
+
+  test('a board card carries the diff as text that reads back the same, cut under the limit', () => {
+    const [d] = diffsOf([file('server/core/src/quest.rs', 'M', 3, 2)])
+    const body = diffCardBody(d!)
+    const [summary, ...patch] = body.split('\n')
+    assert.equal(summary, 'modified · +3 −2 · s1')
+    assert.deepEqual(splitHunks(patch.join('\n')).hunks, d!.hunks, 'the card reads back to the same rows')
+    const tight = diffCardBody(d!, 80)
+    assert.ok(tight.length <= 80 + '\n… more in the commit'.length)
+    assert.match(tight, /… more in the commit$/)
   })
 })

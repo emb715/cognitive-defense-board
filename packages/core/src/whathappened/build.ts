@@ -5,7 +5,8 @@ import { uid } from '../ids.ts'
 import type { ModelRunner } from '../model.ts'
 import type { BoardStore } from '../store.ts'
 import type { Board, CardRole, ItemData, NoteColor } from '../types.ts'
-import { changeMap, connectionLabel, episodes, withImports, type ChangeMap, type Episode } from './analyze.ts'
+import { diffCardBody, diffsOf } from '../defense/diffs.ts'
+import { areaOf, changeMap, connectionLabel, episodes, withImports, type ChangeMap, type Episode } from './analyze.ts'
 import { normalizeFindings, synthesizeInPasses, type Findings } from './findings.ts'
 import { buildPack, type EvidencePack } from './pack.ts'
 import { dependentsOf, type ImpactCard } from './dependents.ts'
@@ -128,12 +129,12 @@ const orNot = (text: string) => text || 'not recorded'
 
 /** The section titles a build owns, so "Explain again" can replace them and nothing else. */
 export const SECTION_TITLES = [
-  'Summary', 'How it works', 'Sequences', 'What was asked for', 'Change map', 'System impact', 'Decisions', 'Data structures', 'Trust boundaries',
+  'Summary', 'How it works', 'Sequences', 'What was asked for', 'Change map', 'Before and after', 'System impact', 'Decisions', 'Data structures', 'Trust boundaries',
   'Failure modes', 'Invariants and contracts', 'Risks, loose ends and follow-ups', 'Plan vs. actual', 'Timeline', 'Study cards'
 ]
 
 /** Lay a "What happened" board out from the analysis and the findings. Top-left at (0, 0). */
-export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline: Episode[], findings: Findings, dependents: ImpactCard[] = []): Placed[] {
+export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline: Episode[], findings: Findings, dependents: ImpactCard[] = [], records: EvidenceRecord[] = []): Placed[] {
   const out: Placed[] = [{ id: uid('i'), kind: 'text', text: `What happened: ${changeName}`, size: 'title', x: 0, y: -120 }]
   let y = 0
   const place = (s: ReturnType<typeof section>) => {
@@ -209,6 +210,17 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
       if (from && to) out.push({ id: uid('i'), kind: 'arrow', from, to, label: connectionLabel(c), evidence: c.evidence.length ? c.evidence : undefined })
     }
     below(areas)
+  }
+
+  // Before and after: the most-changed files as real diffs, one card each (drawn side by side on the board).
+  const diffs = diffsOf(records).slice(0, 4)
+  if (diffs.length) {
+    const w = 3 * CARD_W + 2 * GAP
+    const cards: Card[] = diffs.map(d => {
+      const rows = d.hunks.reduce((n, h) => n + 1 + h.rows.length, 0)
+      return { title: d.path, body: diffCardBody(d), role: 'diff', area: areaOf(d.path), evidence: [d.record], size: { w, h: Math.min(900, Math.round(CHROME.head + 30 + 28 + rows * 18 + CHROME.cites)) } }
+    })
+    below(place(section('Before and after', 'green', cards, 1, 0, y)))
   }
 
   // System impact: what the scan found depending on the change (cited at file:line), then the model's reading of it.
@@ -321,7 +333,7 @@ export function packFor(evidence: EvidenceStore, changeId: string): { pack: Evid
   return { pack: buildPack(records), areas: map.areas.map(a => a.name), map, records }
 }
 
-const BUILT_ROLES = new Set(['summary', 'overview', 'sequence', 'requirement', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study'])
+const BUILT_ROLES = new Set(['diff', 'summary', 'overview', 'sequence', 'requirement', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study'])
 
 /** Items a previous build placed: its sections, finding cards, their arrows, and the title. The person's own items stay. */
 export function builtItems(board: Board): string[] {
@@ -356,7 +368,7 @@ export async function buildWhatHappened(
   else if (deps.runner) findings = await synthesizeInPasses(deps.runner, records, areas, change.name, { dependents: dependents?.prompt || undefined, signal: options.signal, onProgress: options.onProgress })
   else throw new Error('No findings and no model to write them.')
   findings.sequences = await anchorSequences(deps.evidence, change, records, findings.sequences, deps.home ?? dataHome()).catch(() => findings.sequences)
-  const items = layoutWhatHappened(change.name, map, episodes(records), findings, dependents?.cards ?? [])
+  const items = layoutWhatHappened(change.name, map, episodes(records), findings, dependents?.cards ?? [], records)
 
   let board: Board
   const existing = change.board ? deps.boards.findBoard(change.board) : null

@@ -30,7 +30,7 @@ export type ArrowItem = { kind: 'arrow'; from: string; to: string; label?: strin
  */
 export const CARD_ROLES = [
   'result', 'answer', 'summary', 'overview', 'sequence', 'requirement', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant',
-  'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study', 'brief'
+  'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study', 'brief', 'diff'
 ] as const
 export type CardRole = (typeof CARD_ROLES)[number]
 export const DEFENSE_STATUSES = ['defended', 'shaky', 'cant_explain'] as const

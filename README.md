@@ -87,6 +87,9 @@ snapshots agents read.
    - **A timeline strip** leads the timeline: one column per day (per week on long changes), one
      lane each for sessions, commits, PRs, review comments and failed checks, dots sized by count.
      A column takes you to that day's card.
+   - **Before and after** cards, after the change map: the four most-changed source files as real
+     diffs side by side (old on the left, new on the right), each citing its file change. Same files
+     as the brief's section; a long diff scrolls inside its card and says when it was cut.
    - **Sequences**: 1–3 key scenarios walked step by step, each step at the line of code that does
      it. The model names the file and function; the board finds the line in the code at the
      change's last commit, so a step can't cite code that isn't there. It reads loose names

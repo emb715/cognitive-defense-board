@@ -1,4 +1,5 @@
 import { HEAT_SHAPE, HEAT_TITLE, LANES, areaStats, episodeStats, impactStats, layoutFlow, layoutImpact, layoutTimeline, layoutSequence, layoutTreemap, parseSequence, type FlowInput } from '../../core/src/diagrams.ts'
+import { splitHunks } from '../../core/src/defense/diffs.ts'
 import type { Item } from '../../core/src/types.ts'
 import type { CitationInfo } from './api.ts'
 
@@ -230,5 +231,58 @@ export function TimelineStrip({ episodes, go }: { episodes: Episode[]; go: (id: 
         </g>
       ))}
     </svg>
+  )
+}
+
+/** A diff card: its summary line, then the hunks side by side, old on the left and new on the right. */
+export function DiffView({ body }: { body: string }) {
+  const [summary, ...rest] = body.split('\n')
+  const patch = rest.join('\n')
+  const { hunks } = splitHunks(patch, 10, 400)
+  const cut = rest.at(-1) === '… more in the commit'
+  const cell = (side: { n: number; text: string; changed: boolean } | undefined, kind: 'del' | 'add') =>
+    side ? (
+      <>
+        <td className="ln">{side.n}</td>
+        <td className={`code${side.changed ? ` ${kind}` : ''}`}>{side.text || ' '}</td>
+      </>
+    ) : (
+      <>
+        <td className="ln" />
+        <td className="code none" />
+      </>
+    )
+  return (
+    <div className="diff-view">
+      <p className="diff-summary">{summary}</p>
+      <table className="split">
+        <colgroup>
+          <col className="ln-col" />
+          <col />
+          <col className="ln-col" />
+          <col />
+        </colgroup>
+        <thead>
+          <tr>
+            <th colSpan={2}>Before</th>
+            <th colSpan={2}>After</th>
+          </tr>
+        </thead>
+        <tbody>
+          {hunks.map((h, i) => [
+            <tr key={`h${i}`} className="hunk">
+              <td colSpan={4}>{h.header}</td>
+            </tr>,
+            ...h.rows.map((r, j) => (
+              <tr key={`${i}.${j}`}>
+                {cell(r.old, 'del')}
+                {cell(r.new, 'add')}
+              </tr>
+            ))
+          ])}
+        </tbody>
+      </table>
+      {cut && <p className="diff-summary">More in the commit: open its source below.</p>}
+    </div>
   )
 }
