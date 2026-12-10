@@ -3,7 +3,8 @@ import { useContext, useState } from 'react'
 import type { CitationInfo } from './api.ts'
 import { NodeActionsContext } from './nodes.tsx'
 
-export type CitedEdgeData = { evidence: string[] }
+/** `dimmed`: off the current stop of a guided tour; the label is drawn apart from the edge, so it dims itself. */
+export type CitedEdgeData = { evidence: string[]; dimmed?: boolean }
 export type CitedEdge = Edge<CitedEdgeData, 'cited'>
 
 /**
@@ -21,7 +22,7 @@ export function CitedEdgeView({ id, data, label, markerEnd, style, selected, ...
     <>
       <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} />
       <EdgeLabelRenderer>
-        <div className="edge-label nodrag nopan" data-selected={selected || undefined} data-open={(shown && cited.length > 0) || undefined} style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
+        <div className="edge-label nodrag nopan" data-selected={selected || undefined} data-dimmed={data?.dimmed || undefined} data-open={(shown && cited.length > 0) || undefined} style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
           <span className="edge-label-text">
             {label}
             {cited.length > 0 && (

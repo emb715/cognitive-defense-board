@@ -5,6 +5,7 @@ import {
   Controls,
   MiniMap,
   ReactFlow,
+  getViewportForBounds,
   SelectionMode,
   useReactFlow,
   type Connection,
@@ -22,6 +23,8 @@ import { HEAT_TITLE, IMPACT_TITLE, TIMELINE_TITLE } from '../../core/src/diagram
 import { flowDiagrams, heatFor, impactFor, timelineFor } from './diagrams.tsx'
 import { edgeTypes } from './edges.tsx'
 import { NodeActionsContext, nodeTypes, type ItemNode, type NodeActions } from './nodes.tsx'
+import { tourStops } from './tour.ts'
+import { TourBar } from './TourBar.tsx'
 
 export type Tool = 'select' | 'area' | 'pen'
 type Apply = (changes: Change[], options?: { undoable?: boolean; label?: string }) => Promise<{ ids: string[] } | null>
@@ -38,6 +41,9 @@ type Props = {
   onHand: (id: string) => void
   onAsk: (ids: string[]) => void
   openCitation: (info: CitationInfo) => void
+  /** A guided tour is running: the view steps through the board's sections. */
+  touring: boolean
+  onTourEnd: () => void
 }
 
 const isTyping = (target: EventTarget | null) =>
@@ -52,7 +58,7 @@ const SWATCH: Record<NoteColor, string> = {
   purple: 'var(--note-purple)'
 }
 
-export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, closedBook, onHand, onAsk, openCitation }: Props) {
+export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, closedBook, onHand, onAsk, openCitation, touring, onTourEnd }: Props) {
   const flow = useReactFlow()
   // The minimap is off unless asked for; the choice is remembered on this device.
   const [minimap, setMinimap] = useState(() => localStorage.getItem('cdb.minimap') === 'on')
@@ -106,6 +112,65 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
   }, [view.board.id, flow])
 
   const edges = useMemo(() => toEdges(items, nodes, selectedEdges), [items, nodes, selectedEdges])
+
+  // --- tour -----------------------------------------------------------------------------------
+
+  const stops = useMemo(() => tourStops(items), [items])
+  const stopsRef = useRef(stops)
+  stopsRef.current = stops
+  /** The stop, and a count of moves: every move re-centres, even onto the same stop. */
+  const [stop, setStop] = useState({ index: 0, moves: 0 })
+  const touringRef = useRef(touring)
+  touringRef.current = touring
+  const toured = useRef(false)
+  /**
+   * Show these nodes, animated unless motion is reduced. The viewport is set outright: fitView waits
+   * for the nodes to change, and a re-centre (or the tour's dimming lifting) may change none.
+   */
+  const showNodes = useCallback(
+    (ids: string[], maxZoom: number, padding: number) => {
+      const rect = wrapper.current?.getBoundingClientRect()
+      if (!rect || ids.length === 0) return
+      const fit = getViewportForBounds(flow.getNodesBounds(ids), rect.width, rect.height, 0.05, maxZoom, padding)
+      void flow.setViewport(fit, { duration: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 500 })
+    },
+    [flow]
+  )
+  // Starting begins at the first stop; leaving shows the whole board again.
+  useEffect(() => {
+    if (touring) setStop(s => ({ index: 0, moves: s.moves + 1 }))
+    else if (toured.current) showNodes(nodesRef.current.map(n => n.id), 1, 0.15)
+    toured.current = touring
+  }, [touring, showNodes])
+  // Zoom only when the tour moves: panning in between, or the board changing, is left alone.
+  useEffect(() => {
+    const at = touringRef.current ? stopsRef.current[stop.index] : undefined
+    if (at) showNodes([at.id], 1.25, 0.08)
+  }, [stop, showNodes])
+  // The board may change under a running tour: keep the place in range, and end it with nothing left.
+  useEffect(() => {
+    if (!touring) return
+    if (stops.length === 0) onTourEnd()
+    else if (stop.index >= stops.length) setStop(s => ({ index: stops.length - 1, moves: s.moves + 1 }))
+  }, [touring, stops.length, stop.index, onTourEnd])
+  const moveTour = useCallback((by: number) => setStop(s => ({ index: Math.max(0, Math.min(stopsRef.current.length - 1, s.index + by)), moves: s.moves + 1 })), [])
+  const previousStop = useCallback(() => moveTour(-1), [moveTour])
+  const nextStop = useCallback(() => moveTour(1), [moveTour])
+  const current = touring ? stops[stop.index] : undefined
+  const lit = useMemo(() => new Set(current?.focus ?? []), [current])
+  const shownNodes = useMemo(
+    () => (current ? nodes.map(n => (lit.has(n.id) ? { ...n, className: 'is-tour-focus' } : n)) : nodes),
+    [current, nodes, lit]
+  )
+  const shownEdges = useMemo(
+    () =>
+      current
+        ? edges.map(e =>
+            lit.has(e.source) && lit.has(e.target) ? { ...e, className: `${e.className ?? ''} is-tour-focus`.trim() } : e.type === 'cited' ? { ...e, data: { ...e.data, dimmed: true } } : e
+          )
+        : edges,
+    [current, edges, lit]
+  )
   const selectedIds = useMemo(() => nodes.filter(n => n.selected).map(n => n.id), [nodes])
   const selectedItems = selectedIds.map(id => itemMap.get(id)).filter((i): i is Item => Boolean(i))
 
@@ -470,10 +535,10 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
   const hasNotes = selectedItems.some(i => i.kind === 'note' || i.kind === 'action')
   return (
     <NodeActionsContext.Provider value={actions}>
-      <div className={`canvas${closedBook ? ' closed-book' : ''}`} data-tool={tool} ref={wrapper} onDoubleClick={onDoubleClick}>
+      <div className={`canvas${closedBook ? ' closed-book' : ''}`} data-tool={tool} data-touring={current ? '' : undefined} ref={wrapper} onDoubleClick={onDoubleClick}>
         <ReactFlow
-          nodes={nodes}
-          edges={edges}
+          nodes={shownNodes}
+          edges={shownEdges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
@@ -525,7 +590,11 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
           </div>
         )}
 
-        <div className="bar" data-floating role="toolbar" aria-label="Board tools">
+        {current && (
+          <TourBar title={current.title} index={stop.index} count={stops.length} onPrevious={previousStop} onNext={nextStop} onExit={onTourEnd} />
+        )}
+
+        {!current && <div className="bar" data-floating role="toolbar" aria-label="Board tools">
           <div className="bar-group">
             <button className="icon-btn" aria-pressed={tool === 'select'} title="Select and pan (V)" onClick={() => setTool('select')}>
               <Icon name="pointer" />
@@ -585,7 +654,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
               </div>
             </>
           )}
-        </div>
+        </div>}
       </div>
     </NodeActionsContext.Provider>
   )
