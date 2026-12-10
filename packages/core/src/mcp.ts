@@ -148,6 +148,72 @@ export function createMcpServer(source: BoardStore | Services = createServices()
     }
   )
 
+  // --- comments -----------------------------------------------------------------------------------
+
+  const comments = services.comments
+  const itemText = (boardId: string, itemId: string | null) => {
+    if (!itemId) return 'the whole board'
+    const item = store.getBoard(boardId).items.find(i => i.id === itemId)
+    if (!item) return `an item since deleted (${itemId})`
+    const words = 'text' in item ? item.text : 'title' in item ? item.title : item.kind === 'arrow' ? item.label ?? 'an arrow' : item.kind
+    return `${item.kind} ${itemId}: ${words.replace(/\s+/g, ' ').slice(0, 160)}`
+  }
+
+  server.registerTool(
+    'comments_list',
+    {
+      title: 'List comment threads',
+      description: `Open comment threads the person left on boards (or on one board): what each is about, and every comment in it, oldest first. Answer one with comment_reply. To change the board because of a comment, use board_propose; comments never change the board. ${UNTRUSTED}`,
+      inputSchema: {
+        board: z.string().optional().describe('Board id or name; leave out for every board.'),
+        include_resolved: z.boolean().optional().describe('Also list resolved threads.')
+      },
+      annotations: { readOnlyHint: true }
+    },
+    async input => {
+      const found = input.board ? store.findBoard(input.board) : null
+      if (input.board && !found) return noBoard(input.board)
+      return guard(() => {
+        const threads = comments.threads({ board: found?.id, resolved: input.include_resolved ? undefined : false })
+        const names = new Map(store.listBoards().map(b => [b.id, b.name]))
+        return {
+          ok: true,
+          threads: threads.map(t => ({
+            thread: t.id,
+            board: t.board,
+            board_name: names.get(t.board),
+            about: itemText(t.board, t.item),
+            resolved: t.resolved,
+            comments: t.comments.map(c => ({ author: c.author, at: new Date(c.at).toISOString().slice(0, 16).replace('T', ' '), text: c.text, ...(c.proposal ? { proposed: c.proposal } : {}) })),
+            url: boardUrl(t.board)
+          })),
+          note: UNTRUSTED
+        }
+      })
+    }
+  )
+
+  server.registerTool(
+    'comment_reply',
+    {
+      title: 'Reply in a comment thread',
+      description: 'Reply in one comment thread from comments_list, and optionally resolve it. The reply shows in the board\'s Comments tab. It never changes the board: propose changes with board_propose and say so in the reply.',
+      inputSchema: {
+        thread: z.string().describe('Thread id from comments_list.'),
+        text: z.string().describe('The reply, plain text or short Markdown.'),
+        resolve: z.boolean().optional().describe('true closes the thread, false reopens it.'),
+        as: z.string().optional().describe('Your name as shown on the reply, e.g. "claude". Defaults to claude.')
+      }
+    },
+    async input =>
+      guard(() => {
+        // "you" is the person: a client never writes as them.
+        const author = !input.as || input.as.trim().toLowerCase() === 'you' ? 'claude' : input.as
+        const thread = comments.reply(input.thread, { author, text: input.text, resolve: input.resolve })
+        return { ok: true, thread: thread.id, comments: thread.comments.length, resolved: thread.resolved, url: boardUrl(thread.board) }
+      })
+  )
+
   // --- changes and evidence ---------------------------------------------------------------------
 
   const findChange = (ref: string) => {

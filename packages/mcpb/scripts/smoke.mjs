@@ -36,7 +36,7 @@ try {
   const missing = names.filter(n => !listed.includes(n))
   const extra = listed.filter(n => !names.includes(n))
   if (missing.length || extra.length) throw new Error(`manifest.json tools differ: missing ${missing}, extra ${extra}`)
-  if (names.length !== 14) throw new Error(`expected 14 tools, got ${names.length}`)
+  if (names.length !== 17) throw new Error(`expected 17 tools, got ${names.length}`)
   if (boards.isError) throw new Error('board_list failed')
   console.log('OK')
 } catch (error) {
