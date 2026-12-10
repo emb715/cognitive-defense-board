@@ -202,7 +202,7 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
       <div class="part red">
         <h3>Defend it</h3>
         <ul class="plain">
-          <li>Study by default; turn on test mode when you want to be quizzed, and the board's answers hide.</li>
+          <li>Study by default. Readiness is a switch: off, the board only explains; on, you test yourself and the board's answers hide.</li>
           <li>Grades reasons, not recall. "The agent picked it" caps the grade.</li>
           <li>A vague answer gets a sharper follow-up.</li>
           <li>Marks each area defended, shaky or can't explain, and gives you a readiness score.</li>
@@ -215,8 +215,8 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
           <li>Notes, action items, groups, text, arrows and a pen; undo, redo, copy and paste.</li>
           <li>Turn a plan into a board laid out as a route, columns or a map.</li>
           <li>Hand a note to Claude, ask about a selection, or get grouping suggestions with reasons.</li>
-          <li>Run the route: agents work each stop in order, then write a final brief.</li>
-          <li>Comment on any card, arrow or section; mention <code>@claude</code> for an answer or a suggested change.</li>
+          <li>On a plan board, run the route: agents work each stop in order, then write a final brief.</li>
+          <li>Comment on any card, arrow or section, or drop a comment pin anywhere with the Comment tool (<code>C</code>); mention <code>@claude</code> for an answer or a suggested change.</li>
           <li>Add your own diagrams: flow, sequence, lifecycle, options, data model, risk or threat model, drawn from the card's text.</li>
           <li>Export to Markdown, CSV or HTML.</li>
         </ul>
@@ -282,10 +282,10 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
         <h3>Explain and defend a change</h3>
         <ol class="steps">
           <li>Start the board and open <code>http://localhost:4319</code>.</li>
-          <li><b>Explain a change</b> (top bar). Paste a PR link, <code>#123</code>, a branch or a commit range; the board finds your local clone. <b>More options</b> adds dates, Claude Code sessions or a pasted chat.</li>
+          <li><b>New → Explain a change</b>. Paste a PR link, <code>#123</code>, a branch or a commit range; the board finds your local clone. <b>More options</b> adds dates, Claude Code sessions or a pasted chat.</li>
           <li><b>Collect and explain.</b> The evidence is collected, then one model call writes the board, every card citing its source.</li>
-          <li><b>Read the Summary tab</b>: the change in short, its size, and a link to each section. Press <b>Tour</b> to walk the board in order, or filter it to one area. Turn <b>Readiness</b> on there when you want a score.</li>
-          <li><b>Test yourself</b> (top bar or Panel → Readiness). The board's answers hide. Answer each question as you would at a whiteboard; "I don't know" is fine. Stop any time with Esc: your answers count, and the rest waits for Continue.</li>
+          <li><b>Read the Summary tab</b>: the change in short, its size, and a link to each section. Press <b>Tour</b> to walk the board in order, or filter it to one area. The side panel is wider now; drag its left edge to resize it.</li>
+          <li><b>Test yourself</b> (top bar or Panel → Readiness, which also has the on/off switch). Starting a test turns readiness on, and the board's answers hide. Answer each question as you would at a whiteboard; "I don't know" is fine. Stop any time with Esc: your answers count, and the rest waits for Continue.</li>
           <li><b>Open the brief</b> to see what you missed, re-read the evidence it points to, and drill again.</li>
         </ol>
       </div>
@@ -294,7 +294,7 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
 npm run build
 npm run kitchensink
 npm run serve</code></pre><button class="copy" type="button">Copy</button></div>
-        <p class="say">First time? <code>npm run kitchensink</code> builds a demo board (a made-up refunds feature) showing every component, with no model call.</p>
+        <p class="say">First time? <b>New → Load the demo board</b> (or <code>npm run kitchensink</code>) builds a demo board, a made-up refunds feature showing every component, with no model call.</p>
         <p class="say">Tip: on a change with several PRs, use <b>Explain each PR</b> to get one board per PR, in the order they build on each other.</p>
         <p class="note">The "uses" arrows, heat map and dependency graph need the change's repo on your machine.</p>
       </div>
@@ -338,10 +338,10 @@ npm run serve</code></pre><button class="copy" type="button">Copy</button></div>
       <div>
         <h3>Discuss the board, with Claude in the thread</h3>
         <ol class="steps">
-          <li>Click the comment badge on a card, arrow or section (or open Panel → Comments) and write.</li>
-          <li>Mention <code>@claude</code> to have it read the card, its evidence and the thread, and answer there.</li>
+          <li>Pick the <b>Comment</b> tool (<code>C</code>): click a card to comment on it, or click empty space to drop a pin there. The badge on a card, arrow or section, and Panel → Comments, work too.</li>
+          <li>Mention <code>@claude</code> to have it read the card (or, for a pin, the cards around it), its evidence and the thread, and answer there.</li>
           <li>If it thinks the board should change, its change lands in <b>Suggestions</b>, linked to the thread; nothing changes until you accept.</li>
-          <li>Resolve the thread when it's settled. A chat in Claude Code or Claude Desktop can pick open threads up too, and reply.</li>
+          <li>Drag a pin to move it; <b>Go to it</b> in the Comments tab takes you to it. Resolve the thread when it's settled. A chat in Claude Code or Claude Desktop can pick open threads up too, and reply.</li>
         </ol>
       </div>
       <div>
@@ -355,7 +355,7 @@ npm run serve</code></pre><button class="copy" type="button">Copy</button></div>
       <div>
         <h3>Plan, delegate and run a route</h3>
         <ol class="steps">
-          <li><b>New from plan.</b> Paste a plan; pick route, columns or map.</li>
+          <li><b>New → Board from a plan.</b> Paste a plan; pick route, columns or map.</li>
           <li>Rearrange: drag notes, group them, draw arrows, turn notes into action items with owners and dates.</li>
           <li>Select a note and <b>Hand to Claude</b>, or <b>Ask about this</b>, or <b>Suggest groups</b>.</li>
           <li><b>Run the route.</b> Up to three agents work each stop in order, each passing its result to the next, then a final brief sums it up. Stop it any time.</li>
@@ -379,7 +379,7 @@ npm run serve</code></pre><button class="copy" type="button">Copy</button></div>
     </div>
     <div>
       <h3>Where to start</h3>
-      <p>Run <code>npm run kitchensink</code> to see every component on a demo board. Then pick a change you merged last week that someone might ask you about, paste its PR link into <b>Explain a change</b>, and read the Summary tab. Turn on Readiness when you want to test yourself.</p>
+      <p>Open <b>New → Load the demo board</b> to see every component. Then pick a change you merged last week that someone might ask you about, paste its PR link into <b>New → Explain a change</b>, and read the Summary tab. Turn on Readiness when you want to test yourself.</p>
     </div>
   </div>
 </footer>
