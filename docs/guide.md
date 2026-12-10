@@ -134,8 +134,14 @@ everything.
 Comment on any card, note, section or arrow, or on the board. A badge shows open comments; the
 **Comments** tab lists threads, where you reply and resolve.
 
+The **Comment** tool (`C`) comments right where you click: on an item it opens a thread on that
+item; anywhere else it drops a **pin** and asks for the first comment there (`Esc` cancels). A pin
+shows its comment count and moves with the board; click it to open its thread, drag it to move it.
+Resolved pins leave the board. Pins stay in test mode, showing only their count.
+
 Mention **`@claude`** to ask an agent: it reads the item, what's around it, its evidence and the
-thread (and the code snapshot on an explained board) and replies. It never edits the board: a
+thread (and the code snapshot on an explained board) and replies. For a pin, it reads the cards
+nearest to it. It never edits the board: a
 change it wants waits in **Suggestions**, linked from its reply. Comments are stripped of secrets
 like transcripts. MCP clients can pick threads up with `comments_list` and `comment_reply`.
 
@@ -175,6 +181,7 @@ Markdown, CSV (one row per item; formula-looking cells are defused) or a self-co
 | T | Text |
 | Enter, or double-click | Edit the selected item |
 | P | Pen |
+| C | Comment: on an item, or a pin anywhere else |
 | L, or Shift-drag | Select an area |
 | V or Esc | Back to select and pan |
 | Cmd C, Cmd V, Cmd D | Copy, paste, duplicate (plain text pastes as notes) |
