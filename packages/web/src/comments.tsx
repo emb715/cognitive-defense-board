@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { Board } from '../../core/src/types.ts'
 import type { Thread } from './api.ts'
+import { RichText } from './richtext.tsx'
 
 /** What a thread is about, in the board's own words. */
 export function anchorLabel(board: Board, item: string | null): string {
@@ -168,7 +169,9 @@ export function CommentsPanel({
                 <strong>{who(comment.author)}</strong> <span>{when(comment.at)}</span>
                 {comment.redactions > 0 && <span title="Secrets were stripped from this comment"> · {comment.redactions} secret{comment.redactions === 1 ? '' : 's'} hidden</span>}
               </div>
-              <div className="comment-text">{comment.text}</div>
+              <div className="comment-text">
+                <RichText text={comment.text} />
+              </div>
               {comment.proposal && (
                 <button className="btn" data-size="sm" onClick={onShowSuggestions}>
                   See the suggested changes
