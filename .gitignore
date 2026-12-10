@@ -4,3 +4,5 @@ dist/
 .DS_Store
 .cdb/
 .claude/worktrees/
+/demo-video/
+/demo-video-out/

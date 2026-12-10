@@ -73,13 +73,21 @@ ends on the end card (scene 12).
   refunds board. A browser script can't drive a terminal, so this part is recorded separately (a
   terminal recording) and joined in the edit.
 
-## How we could record it
+## Recording it
 
-1. **Scripted browser, recorded** (recommended): a Playwright script drives each scene with fixed
-   timings and records video, so a re-take after a UI change is one command. Captions added after
-   (or as an overlay the script shows). Needs Playwright installed as a dev dependency, and ffmpeg
-   to join and trim clips.
-2. **Screen recording by hand**: QuickTime or similar, following this script. Fastest to start,
-   harder to redo.
-3. **Screenshots as a slideshow**: stills from each scene with captions, as an animated page. No
-   video tools needed, but it doesn't show the interaction.
+The scenes are scripted with Playwright ([scripts/demo-video/record.ts](../scripts/demo-video/record.ts)) and cut with
+ffmpeg ([edit.ts](../scripts/demo-video/edit.ts)), so a re-take after a UI change is a few commands. It runs on its own
+data folder, never yours, and makes real model calls (explaining the change, laying out the plan, grading
+answers, the `@claude` reply).
+
+```bash
+export DEMO_HOME=/tmp/cdb-demo DEMO_OUT=/tmp/cdb-demo-video
+CDB_HOME=$DEMO_HOME CDB_REPO_HOME=$DEMO_HOME node packages/core/src/cli.ts serve --port 4340 &
+node scripts/demo-video/record.ts            # every browser scene; --only comment,plan re-takes some
+DEMO_TERMINAL=terminal.json node scripts/demo-video/record.ts --only terminal
+node scripts/demo-video/edit.ts              # demo-full.mp4 and the five clips in $DEMO_OUT
+```
+
+`CDB_REPO_HOME` keeps the repository picker to the demo's own folder. The Claude Code scene replays a real
+`claude -p` run's prompt, MCP tool calls and answer (`terminal.json`: `{ prompt, tools, answer }`), from
+Claude Code pointed at the same data folder.
