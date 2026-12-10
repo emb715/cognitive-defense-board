@@ -4,6 +4,7 @@ import type { CardRole, Item } from '../../core/src/types.ts'
 import type { FlowInput } from '../../core/src/diagrams.ts'
 import type { CitationInfo } from './api.ts'
 import { previewProps } from './cite-preview.tsx'
+import { shortText } from './scan.ts'
 import { DiffView, FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, TimelineStrip, type Episode, type HeatTile, type impactFor } from './diagrams.tsx'
 
 /** What a node can ask the board to do. Provided once by the canvas. */
@@ -33,6 +34,10 @@ export type NodeActions = {
   comments: Record<string, number>
   /** Open an item's comment threads in the side panel. */
   openComments: (id: string) => void
+  /** Open a long card to its full text, or fold it back to its first lines. */
+  toggleFold: (id: string) => void
+  /** An area picked on a diagram (a heat-map tile, a dependency box): offered as a filter. */
+  offerArea: (area: string) => void
 }
 export const NodeActionsContext = createContext<NodeActions | null>(null)
 const useActions = () => {
@@ -41,7 +46,8 @@ const useActions = () => {
   return actions
 }
 
-export type ItemNode = Node<{ item: Item }, string>
+/** `fold` marks a long card: shown short, or opened to its full text. Absent, the card shows as it is. */
+export type ItemNode = Node<{ item: Item; fold?: 'short' | 'full' }, string>
 
 /** How many comments an item has, opening its threads; on a selected item without any, a way to start one. */
 export function CommentBadge({ id, selected }: { id: string; selected?: boolean }) {
@@ -232,14 +238,17 @@ const CITED_ROLES = new Set<CardRole>(['diff', 'overview', 'sequence', 'requirem
 const STATUS_LABEL = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" } as const
 
 export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
-  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, heatFor, impactFor, timelineFor, focus } = useActions()
+  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, heatFor, impactFor, timelineFor, focus, toggleFold, offerArea } = useActions()
   const item = data.item
   if (item.kind !== 'card') return null
+  const fold = editingId === id ? undefined : data.fold
+  const toggle = () => toggleFold(id)
   const cited = (item.evidence ?? []).map(e => citations[e]).filter((c): c is CitationInfo => Boolean(c))
   const showCites = cited.length > 0 || (item.role !== undefined && CITED_ROLES.has(item.role))
   return (
     <>
-      <Resizer id={id} selected={selected} item={item} min={{ w: 200, h: 120 }} />
+      {/* A folded card fits its first lines, so only an unfolded one has a height to resize. */}
+      {fold !== 'short' && <Resizer id={id} selected={selected} item={item} min={{ w: 200, h: 120 }} />}
       <div className="card" data-status={item.status} data-role={item.role}>
         <div className="card-head">
           <span className="card-title" title={item.title}>{item.title}</span>
@@ -264,12 +273,12 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
           </div>
         ) : impactFor(id) ? (
           <div className="card-body card-figure nowheel">
-            <ImpactGraph {...impactFor(id)!} go={focus} />
+            <ImpactGraph {...impactFor(id)!} go={focus} offer={offerArea} />
             <p className="figure-text">{item.body}</p>
           </div>
         ) : heatFor(id) ? (
           <div className="card-body card-figure nowheel">
-            <HeatMap tiles={heatFor(id)!} go={focus} />
+            <HeatMap tiles={heatFor(id)!} go={focus} offer={offerArea} />
             <p className="figure-text">{item.body}</p>
           </div>
         ) : item.role === 'sequence' || diagramFor(id) ? (
@@ -282,8 +291,27 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
             )}
             <p className="figure-text">{item.role === 'sequence' ? item.body.split('\n').filter(l => l.startsWith('Starts when: ')).join('\n') : item.body}</p>
           </div>
+        ) : fold === 'short' ? (
+          // Folded: the first lines only; a click on them, or the button, opens the card.
+          <div className="card-body" onClick={toggle}>
+            <div className="card-short">{shortText(item.body)}</div>
+          </div>
         ) : (
           <div className="card-body nowheel">{item.body}</div>
+        )}
+        {fold && (
+          <button
+            className="card-fold nodrag"
+            aria-expanded={fold === 'full'}
+            onClick={event => {
+              event.stopPropagation()
+              toggle()
+            }}
+            // Enter and Space press this button; the canvas must not also start editing the card.
+            onKeyDown={event => (event.key === 'Enter' || event.key === ' ') && event.stopPropagation()}
+          >
+            {fold === 'short' ? 'more' : 'less'}
+          </button>
         )}
         {showCites && (
           <div className="cite-set nodrag">

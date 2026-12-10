@@ -20,6 +20,8 @@
  *                  .heat for the change map's tiles, .impact for what depends on the change,
  *                  .strip for activity by day), .diff-view and .split (a before/after card),
  *                  .tour-bar (the guided tour's place and controls; the board dims around the stop),
+ *                  .filter-bar (narrow the board to an area or kind; the rest dims), .card-short and
+ *                  .card-fold (a long card shown short, and the way to open or close it),
  *                  .comment-badge (an item's comment count on the board), .thread and .comment (a comment
  *                  thread in the Comments tab), .comment-composer (writing one), .comment-focus (which item)
  *   4. Deltas      scoped adjustments, and the overrides of the canvas library (xyflow).
@@ -142,6 +144,7 @@ body { font: var(--text-md) / 1.4 var(--font); color: var(--ink); background: va
   font: inherit; color: var(--ink);
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm);
 }
+select.field[data-size='sm'] { width: auto; max-width: 200px; height: 26px; padding: 0 var(--s-2); font-size: var(--text-xs); }
 textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 
 .chip {
@@ -505,6 +508,20 @@ button.thread-anchor:hover { color: var(--accent); }
 .tour-stop strong { font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tour-count { font-size: var(--text-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+/* Filters: pick an area or a kind, step through the matches. Floats at the top of the canvas. */
+.bar[data-floating].filter-bar { top: var(--s-4); bottom: auto; gap: var(--s-2); }
+.filter-count { font-size: var(--text-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; padding: 0 var(--s-1); }
+
+/* A long card folded to its first lines, and the button that opens or closes it. */
+.card-short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; cursor: pointer; }
+.card-fold {
+  align-self: flex-start; margin: 0 var(--s-3) var(--s-2); padding: 0;
+  font: inherit; font-size: var(--text-xs); color: var(--accent);
+  background: none; border: none; cursor: pointer;
+}
+.card-fold:hover { text-decoration: underline; }
+.card-fold:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--r-sm); }
+
 /* A note an agent is working on. */
 .note-progress { display: flex; align-items: center; gap: var(--s-1); font: var(--text-xs) / 1.3 var(--font); color: var(--ink-2); }
 .note-progress[data-state='failed'] { color: var(--danger); }
@@ -554,6 +571,10 @@ button.thread-anchor:hover { color: var(--accent); }
 /* While touring, everything but the current stop steps back a little. */
 .canvas .react-flow__node, .canvas .react-flow__edge { transition: opacity 200ms; }
 .canvas[data-touring] .react-flow__node:not(.is-tour-focus), .canvas[data-touring] .react-flow__edge:not(.is-tour-focus), .edge-label[data-dimmed] { opacity: 0.35; }
+/* An opened card is at least as tall as it was laid out; its node sets the minimum, the card fills it. */
+.react-flow__node-card > .card { min-height: inherit; }
+/* Filtering dims the same way: only the matching cards stay at full strength. */
+.canvas[data-filtering] .react-flow__node:not(.is-match), .canvas[data-filtering] .react-flow__edge:not(.is-match) { opacity: 0.25; }
 @media (prefers-reduced-motion: reduce) { .canvas .react-flow__node, .canvas .react-flow__edge { transition: none; } }
 /* An absolutely placed <svg> keeps its own 300×150 size under `inset`, so size it outright. */
 .pen-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 4; cursor: crosshair; touch-action: none; }
