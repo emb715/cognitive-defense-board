@@ -164,4 +164,20 @@ describe('HTTP: changes, defense and exports', () => {
     const missing = await api(`/api/boards/${board.id}/hand`, { method: 'POST', body: JSON.stringify({ item: 'ghost' }) })
     assert.equal(missing.status, 404)
   })
+
+  test('the home screen\'s demo button builds the demo board, with no model call', async () => {
+    const calls = { n: 0 }
+    const model = s.model
+    s.model = { complete: async () => { calls.n++; return '{}' } } as typeof s.model
+    try {
+      const { board } = await json('/api/demo', { method: 'POST', body: '{}' })
+      assert.ok(s.boards.getBoard(board).items.some(i => i.kind === 'card' && i.title === 'How it works'))
+      const again = await json('/api/demo', { method: 'POST', body: '{}' })
+      assert.notEqual(again.board, board, 'loading it again makes a fresh one')
+      assert.equal(s.boards.findBoard(board), null, 'and replaces the old one')
+      assert.equal(calls.n, 0)
+    } finally {
+      s.model = model
+    }
+  })
 })

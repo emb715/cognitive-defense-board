@@ -29,7 +29,8 @@ npm run serve
 
 `kitchensink` builds a demo board from a small made-up repository (a refunds feature with real git
 history) and prints its link. It shows every component, with no model call. Then open
-http://127.0.0.1:4319.
+http://127.0.0.1:4319. You can also skip that step: **Load the demo board** on the home screen (or
+in the Boards menu) builds the same board.
 
 ## What you can do
 

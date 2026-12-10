@@ -54,6 +54,8 @@ const post = <T>(path: string, body?: unknown, signal?: AbortSignal) =>
 export const api = {
   hasToken: () => token.length > 0,
   boards: () => call<{ boards: BoardSummary[] }>('/boards').then(r => r.boards),
+  /** Build (or rebuild) the demo board; returns its id. */
+  demo: () => post<{ change: string; board: string }>('/demo', {}),
   board: (id: string) => call<BoardView>(`/boards/${id}`),
   create: (name: string) => post<BoardView>('/boards', { name }),
   fromPlan: (description: string, layout: Layout | undefined, signal: AbortSignal) => post<BoardView>('/boards/from-plan', { description, layout }, signal),

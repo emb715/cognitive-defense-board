@@ -11,6 +11,7 @@ export function BoardMenu({
   onNew,
   onPlan,
   onExplain,
+  onDemo,
   onDelete,
   onClose
 }: {
@@ -20,6 +21,8 @@ export function BoardMenu({
   onNew: () => void
   onPlan: () => void
   onExplain: () => void
+  /** Build the demo board (every component on made-up data) and open it. */
+  onDemo?: () => void
   onDelete: () => void
   onClose: () => void
 }) {
@@ -46,6 +49,11 @@ export function BoardMenu({
       <button className="menu-item" role="menuitem" onClick={onNew}>
         New blank board
       </button>
+      {onDemo && (
+        <button className="menu-item" role="menuitem" onClick={onDemo} title="A board showing every component, made from a small made-up project. No model call.">
+          Load the demo board
+        </button>
+      )}
       {boards.length > 0 && <div className="menu-divider" />}
       {boards.map(b => (
         <button key={b.id} className="menu-item" role="menuitem" aria-current={b.id === currentId} onClick={() => onOpen(b.id)}>

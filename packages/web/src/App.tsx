@@ -64,6 +64,7 @@ export function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), kind === 'error' ? 6000 : 3000)
   }, [])
   const fail = useCallback((text: string) => say(text, 'error'), [say])
+  const [loadingDemo, setLoadingDemo] = useState(false)
 
   const go = useCallback((next: Route) => {
     location.hash = hashOf(next)
@@ -234,6 +235,17 @@ export function App() {
     const created = await run(() => api.create('Untitled board'))
     if (created?.board) go({ kind: 'board', id: created.board.id })
   }
+  const loadDemo = async () => {
+    setLoadingDemo(true)
+    try {
+      const { board } = await api.demo()
+      go({ kind: 'board', id: board })
+    } catch (e) {
+      fail(e instanceof Error ? e.message : String(e))
+    } finally {
+      setLoadingDemo(false)
+    }
+  }
   const planBoard = async (description: string, layout: Layout | undefined, signal: AbortSignal) => {
     const created = await api.fromPlan(description, layout, signal)
     setPlanOpen(false)
@@ -399,6 +411,10 @@ export function App() {
               setMenu(false)
               setChangeOpen(true)
             }}
+            onDemo={() => {
+              setMenu(false)
+              void loadDemo()
+            }}
             onDelete={() => void deleteBoard()}
             onClose={() => setMenu(false)}
           />
@@ -501,11 +517,14 @@ export function App() {
         {route.kind === 'home' && (
           <div className="empty">
             <h1>Nothing here yet</h1>
-            <p>Describe a plan and Claude lays it out, or explain a piece of finished work you want to be able to defend.</p>
+            <p>Describe a plan and Claude lays it out, or explain a piece of finished work you want to be able to defend. Not sure where to start? The demo board shows everything on made-up data.</p>
             <div style={{ display: 'flex', gap: 'var(--s-2)', justifyContent: 'center' }}>
               <button className="btn" data-variant="primary" onClick={() => setPlanOpen(true)}>New board from a plan</button>
               <button className="btn" onClick={() => setChangeOpen(true)}>Explain a change</button>
               <button className="btn" onClick={() => void newBoard()}>Blank board</button>
+              <button className="btn" disabled={loadingDemo} onClick={() => void loadDemo()} title="A board showing every component, made from a small made-up project. No model call.">
+                {loadingDemo ? 'Building the demo…' : 'Load the demo board'}
+              </button>
             </div>
           </div>
         )}

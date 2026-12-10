@@ -346,6 +346,11 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
     }
   }
 
+  // The demo board: every component on made-up data, built without a model call (see demo.ts).
+  if (a === 'demo' && !id && method === 'POST') {
+    const { kitchenSink } = await import('./demo.ts')
+    return await kitchenSink(s.boards)
+  }
   if (a === 'jobs' && !id && method === 'GET') return { jobs: s.jobs.list({ board: url.searchParams.get('board') ?? undefined, change: url.searchParams.get('change') ?? undefined }) }
   if (a === 'jobs' && id && b === 'stop' && method === 'POST') return { stopped: s.jobs.stop(id) }
   void c
