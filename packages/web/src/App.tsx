@@ -10,6 +10,7 @@ import { SummaryPanel } from './summary.tsx'
 import { Icon } from './icons.tsx'
 import { JobStrip } from './jobs.tsx'
 import { AskDialog, BoardMenu, PlanDialog, ProposalsPanel } from './Panels.tsx'
+import { tourStops } from './tour.ts'
 
 type Route = { kind: 'board'; id: string } | { kind: 'change'; id: string } | { kind: 'brief'; id: string } | { kind: 'changes' } | { kind: 'home' }
 
@@ -45,6 +46,9 @@ export function App() {
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
   /** Test mode: on only when you ask for it. While on, the board's answers are hidden. */
   const [testing, setTesting] = useState(false)
+  /** A guided tour of the board's sections. Never while testing: the board is closed then. */
+  const [touring, setTouring] = useState(false)
+  const endTour = useCallback(() => setTouring(false), [])
   const [refreshKey, setRefreshKey] = useState(0)
   const [toast, setToast] = useState<{ text: string; kind: 'info' | 'error' } | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
@@ -100,8 +104,13 @@ export function App() {
   useEffect(() => watchChanges(() => busy.current === 0 && void refresh()), [refresh])
   useEffect(() => {
     setTesting(false)
+    setTouring(false)
     setPanel(p => (p === 'defense' || p === 'summary' ? 'suggestions' : p))
   }, [boardId])
+  // A test hides the board's answers; a tour shows them, so starting a test ends the tour.
+  useEffect(() => {
+    if (testing) setTouring(false)
+  }, [testing])
   // Whether the linked change tracks readiness; follows the page's refreshes.
   useEffect(() => {
     if (!linked) return setReadinessState(false)
@@ -232,6 +241,7 @@ export function App() {
 
   const pending = view?.proposals.reduce((n, p) => n + p.items.filter(i => i.state === 'pending').length, 0) ?? 0
   const routeRunning = jobs.some(j => j.kind === 'route' && j.state === 'running')
+  const canTour = useMemo(() => (view ? tourStops(view.board.items).length > 0 : false), [view])
   const hasRoute = Boolean(view?.board.items.some(i => i.kind === 'group') && view.board.items.some(i => i.kind === 'action' && !i.done))
 
   if (!api.hasToken()) {
@@ -315,6 +325,17 @@ export function App() {
                 </div>
               )}
             </div>
+            {canTour && (
+              <button
+                className="btn"
+                aria-pressed={touring}
+                disabled={testing}
+                title={testing ? 'Not while testing: the board is closed' : touring ? 'End the tour (Esc)' : 'Step through the board section by section'}
+                onClick={() => setTouring(t => !t)}
+              >
+                Tour
+              </button>
+            )}
             {linked && (
               <button
                 className="btn"
@@ -380,6 +401,8 @@ export function App() {
                   onHand={onHand}
                   onAsk={ids => setAsk(ids)}
                   openCitation={openCitation}
+                  touring={touring && !testing}
+                  onTourEnd={endTour}
                 />
               </ReactFlowProvider>
             </div>
