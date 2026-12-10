@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { api, type BoardSummary, type ChangeScope, type ChangeSummary, type Job, type SessionSummary, type Stack, type StackPr, type TimelineRecord, type Work } from './api.ts'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { api, type BoardSummary, type ChangeScope, type ChangeSummary, type Job, type LocalRepo, type Resolved, type SessionSummary, type Stack, type StackPr, type TimelineRecord } from './api.ts'
 import { JobStrip } from './jobs.tsx'
 
 const SOURCES = [
@@ -28,24 +28,62 @@ export function scopeChips(scope: ChangeScope): string[] {
   ].filter((x): x is string => typeof x === 'string')
 }
 
-// --- new change ----------------------------------------------------------------------------------
+// --- explain a change ----------------------------------------------------------------------------
 
-export function NewChangeDialog({ open, boards, onClose, onCreated }: { open: boolean; boards: BoardSummary[]; onClose: () => void; onCreated: (change: Work) => void }) {
+const OTHER = '\u0000other'
+const home = (path: string) => path.replace(/^\/(?:Users|home)\/[^/]+/, '~')
+
+/** Where a started change stands, for the dialog's progress: which steps are done, and what the job last said. */
+export function progressOf(job: Job | undefined, explain: boolean): { steps: Array<{ label: string; state: 'done' | 'now' | 'next' }>; detail: string } {
+  const labels = explain ? ['Collecting…', 'Explaining…', 'Board ready'] : ['Collecting…', 'Collected']
+  const finished = job?.state === 'done'
+  const at = finished ? labels.length - 1 : explain && job?.detail?.startsWith('Explaining') ? 1 : 0
+  return {
+    steps: labels.map((label, i) => ({ label, state: i < at || (finished && i === at) ? 'done' : i === at ? 'now' : 'next' })),
+    detail: job?.state === 'failed' ? (job.error ?? 'Failed.') : job?.state === 'stopped' ? 'Stopped.' : (job?.detail ?? 'Starting…')
+  }
+}
+
+/**
+ * Explain a change: one box for a PR link, #298, a list of PRs, a branch or a commit range, a picker
+ * of known repos, and everything else under "More options". "Collect and explain" is the one click
+ * that asks for the model call; "Just collect" makes none.
+ */
+export function ExplainChangeDialog({
+  open,
+  boards,
+  onClose,
+  onOpenChange,
+  onOpenBoard
+}: {
+  open: boolean
+  boards: BoardSummary[]
+  onClose: () => void
+  onOpenChange: (id: string) => void
+  onOpenBoard: (id: string) => void
+}) {
   const ref = useRef<HTMLDialogElement>(null)
+  const [what, setWhat] = useState('')
+  const [repos, setRepos] = useState<LocalRepo[]>([])
+  const [choice, setChoice] = useState('')
+  const [otherPath, setOtherPath] = useState('')
+  const [resolved, setResolved] = useState<Resolved | null>(null)
+  const [resolving, setResolving] = useState(false)
   const [name, setName] = useState('')
-  const [repo, setRepo] = useState('')
-  const [repoInfo, setRepoInfo] = useState<{ ok: boolean; error?: string; github?: string | null; branches?: string[] } | null>(null)
-  const [range, setRange] = useState('')
-  const [branch, setBranch] = useState('')
-  const [prs, setPrs] = useState('')
+  const [named, setNamed] = useState(false)
   const [since, setSince] = useState('')
   const [until, setUntil] = useState('')
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [paste, setPaste] = useState('')
   const [planBoard, setPlanBoard] = useState('')
+  const [paths, setPaths] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [started, setStarted] = useState<{ change: string; job: string; explain: boolean } | null>(null)
+  const [job, setJob] = useState<Job | undefined>(undefined)
+
+  const repoPath = choice === OTHER ? otherPath.trim() : choice
 
   useEffect(() => {
     const dialog = ref.current
@@ -53,28 +91,62 @@ export function NewChangeDialog({ open, boards, onClose, onCreated }: { open: bo
     if (!open && dialog?.open) dialog.close()
   }, [open])
 
-  // Check the repo and list its sessions as the person types.
-  useEffect(() => {
-    if (!repo.startsWith('/')) {
-      setRepoInfo(null)
-      return
-    }
-    const timer = window.setTimeout(() => {
-      void api.repo(repo).then(setRepoInfo, () => setRepoInfo({ ok: false, error: 'Could not read that folder.' }))
-    }, 400)
-    return () => window.clearTimeout(timer)
-  }, [repo])
-
+  // The picker: repos used by changes, then clones found on this computer.
   useEffect(() => {
     if (!open) return
-    // A typed repo lists only its own sessions, and only once it is known to be a repo.
-    if (repo.trim() && !repoInfo?.ok) {
-      setSessions([])
+    let live = true
+    void api.repos().then(list => live && setRepos(list), () => live && setRepos([]))
+    return () => {
+      live = false
+    }
+  }, [open])
+
+  // Read the box against the picked folder as the person types.
+  useEffect(() => {
+    if (!open || started) return
+    if (!what.trim() && !repoPath) {
+      setResolved(null)
       return
     }
+    if (choice === OTHER && repoPath && !repoPath.startsWith('/')) {
+      setResolved({ ok: false, error: 'Give the folder as an absolute path.', needsRepo: '' })
+      return
+    }
+    const abort = new AbortController()
+    const timer = window.setTimeout(() => {
+      setResolving(true)
+      void api.resolveWhat(what, repoPath || undefined, abort.signal).then(
+        r => {
+          setResolved(r)
+          setResolving(false)
+          if (r.ok && r.repo && r.repo.path !== repoPath) {
+            // The PR named its repository: show the clone it matched.
+            setRepos(list => (list.some(x => x.path === r.repo!.path) ? list : [r.repo!, ...list]))
+            setChoice(r.repo.path)
+          }
+          if (r.ok && r.name && !named) setName(r.name)
+        },
+        e => {
+          if (abort.signal.aborted) return
+          setResolving(false)
+          setResolved({ ok: false, error: e instanceof Error ? e.message : String(e) })
+        }
+      )
+    }, 350)
+    return () => {
+      abort.abort()
+      window.clearTimeout(timer)
+    }
+    // `named` only decides whether to fill the name; it should not read the box again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, started, what, repoPath, choice])
+
+  // Sessions in the picked repo, for "More options".
+  useEffect(() => {
+    if (!open) return
     let live = true
     const timer = window.setTimeout(() => {
-      void api.sessions(repo.trim() || undefined, since || undefined, until || undefined).then(
+      void api.sessions(repoPath.startsWith('/') ? repoPath : undefined, since || undefined, until || undefined).then(
         list => live && setSessions(list),
         () => live && setSessions([])
       )
@@ -83,31 +155,86 @@ export function NewChangeDialog({ open, boards, onClose, onCreated }: { open: bo
       live = false
       window.clearTimeout(timer)
     }
-  }, [open, repo, repoInfo?.ok, since, until])
+  }, [open, repoPath, since, until])
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
+  // Follow the started job until it ends; a finished explanation opens its board.
+  useEffect(() => {
+    if (!started) return
+    let live = true
+    const poll = async () => {
+      try {
+        const state = await api.change(started.change)
+        if (!live) return
+        const current = state.jobs.find(j => j.id === started.job)
+        setJob(current)
+        if (current?.state === 'done') {
+          if (started.explain && state.change.board) onOpenBoard(state.change.board)
+          else onOpenChange(started.change)
+          reset()
+          return
+        }
+        if (current && current.state !== 'running') return
+      } catch {
+        // Try again on the next tick.
+      }
+      if (live) timer = window.setTimeout(() => void poll(), 600)
+    }
+    let timer = window.setTimeout(() => void poll(), 300)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [started])
+
+  const reset = () => {
+    setWhat('')
+    setChoice('')
+    setOtherPath('')
+    setResolved(null)
+    setName('')
+    setNamed(false)
+    setPicked(new Set())
+    setPaste('')
+    setPaths('')
+    setError('')
+    setStarted(null)
+    setJob(undefined)
+  }
+
+  const close = () => {
+    // Closing while it runs leaves the job running: show where it is.
+    if (started) {
+      onOpenChange(started.change)
+      reset()
+    }
+    onClose()
+  }
+
+  const boxed = what.trim() !== ''
+  // Something to explain: the box, a folder, or anything under "More options".
+  const given = boxed || repoPath !== '' || since !== '' || until !== '' || picked.size > 0 || paste.trim() !== '' || planBoard !== ''
+  const ready = given && !busy && !resolving && (!boxed || resolved?.ok === true)
+
+  const start = async (explain: boolean) => {
     setBusy(true)
     setError('')
     try {
       const transcripts: string[] = []
       if (paste.trim()) transcripts.push((await api.addTranscript(`${name || 'Pasted'} transcript`, paste)).id)
+      const base: ChangeScope = resolved?.ok ? resolved.scope : repoPath.startsWith('/') ? { repo: repoPath } : {}
       const scope: ChangeScope = {
-        repo: repo.trim() || undefined,
-        commits: range.trim() ? { range: range.trim() } : undefined,
-        branch: branch ? { name: branch } : undefined,
-        prs: prs.split(/[\s,#]+/).map(Number).filter(n => Number.isInteger(n) && n > 0),
+        ...base,
         since: since || undefined,
         until: until || undefined,
         sessions: [...picked],
         transcripts,
-        planBoard: planBoard || undefined
+        planBoard: planBoard || undefined,
+        paths: paths.split(/[\s,]+/).filter(Boolean)
       }
-      const change = await api.createChange(name || 'Untitled change', scope)
-      onCreated(change)
-      setName('')
-      setPaste('')
-      setPicked(new Set())
+      const result = await api.quickChange(name.trim() || (resolved?.ok && resolved.name) || 'Untitled change', scope, explain)
+      setJob(result.job)
+      setStarted({ change: result.change.id, job: result.job.id, explain })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -115,79 +242,136 @@ export function NewChangeDialog({ open, boards, onClose, onCreated }: { open: bo
     }
   }
 
+  const progress = started ? progressOf(job, started.explain) : null
+  const ended = job && job.state !== 'running' && job.state !== 'done'
+
   return (
-    <dialog ref={ref} className="dialog" style={{ width: 'min(720px, calc(100vw - 32px))' }} onCancel={e => (e.preventDefault(), onClose())} aria-labelledby="change-title">
-      <form onSubmit={submit}>
-        <h2 id="change-title">Explain a piece of finished work</h2>
-        <p>Say what it covers: any mix of sessions, commits, a branch, PRs, dates, pasted transcripts and the plan. Collecting reads it all locally; nothing calls a model until you ask.</p>
-        <label className="form-row">
-          <span>Name</span>
-          <input className="field" value={name} onChange={e => setName(e.target.value)} placeholder="Global quests in the server" required />
-        </label>
-        <label className="form-row">
-          <span>Repository (absolute path)</span>
-          <input className="field" value={repo} onChange={e => setRepo(e.target.value)} placeholder="/Users/you/projects/ao-next" spellCheck={false} />
-          {repoInfo && <small style={{ color: repoInfo.ok ? 'var(--ok)' : 'var(--danger)' }}>{repoInfo.ok ? `Git repository${repoInfo.github ? ` · GitHub ${repoInfo.github}` : ' · no GitHub remote'}` : repoInfo.error}</small>}
-        </label>
-        <div className="form-pair">
-          <label className="form-row">
-            <span>Commit range</span>
-            <input className="field" value={range} onChange={e => setRange(e.target.value)} placeholder="abc123..def456" spellCheck={false} />
-          </label>
-          <label className="form-row">
-            <span>Branch (its commits not on the default branch)</span>
-            <select className="field" value={branch} onChange={e => setBranch(e.target.value)} disabled={!repoInfo?.ok}>
-              <option value="">None</option>
-              {repoInfo?.branches?.map(b => <option key={b}>{b}</option>)}
-            </select>
-          </label>
-        </div>
-        <div className="form-pair">
-          <label className="form-row">
-            <span>From</span>
-            <input className="field" type="date" value={since} onChange={e => setSince(e.target.value)} />
-          </label>
-          <label className="form-row">
-            <span>To</span>
-            <input className="field" type="date" value={until} onChange={e => setUntil(e.target.value)} />
-          </label>
-        </div>
-        <label className="form-row">
-          <span>Pull requests</span>
-          <input className="field" value={prs} onChange={e => setPrs(e.target.value)} placeholder="#298 #304" />
-        </label>
-        <div className="form-row">
-          <span>Claude Code sessions on this computer{sessions.length ? ` (${sessions.length})` : ''}</span>
-          <div className="pick-list" role="group" aria-label="Sessions">
-            {sessions.length === 0 && <small style={{ padding: 'var(--s-2)', display: 'block' }}>None found for this repository and dates. Sessions from Claude on the web can be pasted below.</small>}
-            {sessions.map(s => (
-              <label key={s.sessionId}>
-                <input type="checkbox" checked={picked.has(s.sessionId)} onChange={e => setPicked(p => { const n = new Set(p); if (e.target.checked) n.add(s.sessionId); else n.delete(s.sessionId); return n })} />
-                <span style={{ flex: 1 }}>
-                  {s.title}
-                  <br />
-                  <small>{when(s.startedAt)} · {s.messages} messages{s.gitBranch ? ` · ${s.gitBranch}` : ''}</small>
-                </span>
-              </label>
-            ))}
-          </div>
-        </div>
-        <label className="form-row">
-          <span>Pasted or exported transcript (optional; secrets are stripped before it is stored)</span>
-          <textarea className="field" value={paste} onChange={e => setPaste(e.target.value)} placeholder={'User: …\nClaude: …   or a Claude.ai export (JSON)'} style={{ minHeight: 80 }} />
-        </label>
-        <label className="form-row">
-          <span>The plan it started from</span>
-          <select className="field" value={planBoard} onChange={e => setPlanBoard(e.target.value)}>
-            <option value="">None</option>
-            {boards.filter(b => !b.name.startsWith('What happened')).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-        </label>
-        {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
-        <div className="dialog-actions">
-          <button type="button" className="btn" data-variant="quiet" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn" data-variant="primary" disabled={busy}>{busy ? 'Saving…' : 'Create'}</button>
-        </div>
+    <dialog ref={ref} className="dialog" style={{ width: 'min(720px, calc(100vw - 32px))' }} onCancel={e => (e.preventDefault(), close())} aria-labelledby="change-title">
+      <form
+        onSubmit={e => {
+          e.preventDefault()
+          if (ready && !started) void start(true)
+        }}
+      >
+        <h2 id="change-title">Explain a change</h2>
+        {progress ? (
+          <>
+            <ol className="step-list" aria-label="Progress">
+              {progress.steps.map(step => (
+                <li key={step.label} data-state={step.state}>{step.label}</li>
+              ))}
+            </ol>
+            <p className="field-note" data-tone={ended ? 'danger' : undefined} role="status">{progress.detail}</p>
+            <div className="dialog-actions">
+              {ended ? (
+                <button type="button" className="btn" data-variant="primary" onClick={close}>Open the change</button>
+              ) : (
+                <button type="button" className="btn" onClick={close} title="The work goes on in the background">Show the change page</button>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <p>Paste a PR link, or name a branch or a commit range. Collecting reads it on this computer; only "Collect and explain" calls the model, once.</p>
+            <label className="form-row">
+              <span>What to explain</span>
+              <input
+                className="field"
+                value={what}
+                onChange={e => setWhat(e.target.value)}
+                placeholder="https://github.com/owner/repo/pull/298 · owner/repo#298 · #298 #304 · feat/login · abc..def"
+                spellCheck={false}
+                autoFocus
+              />
+              {resolved && (resolved.ok ? resolved.summary || resolved.warnings.length > 0 : resolved.error) && (
+                <small className="field-note" data-tone={resolved.ok ? (resolved.warnings.length ? 'warn' : 'ok') : 'danger'}>
+                  {resolved.ok ? [resolved.summary && `${resolved.summary}${resolved.repo ? ` · ${home(resolved.repo.path)}` : ''}`, ...resolved.warnings].filter(Boolean).join(' · ') : resolved.error}
+                </small>
+              )}
+            </label>
+            <label className="form-row">
+              <span>Repository{!resolved?.ok && resolved?.needsRepo !== undefined ? ' (pick the folder)' : ''}</span>
+              <select className="field" value={choice} onChange={e => setChoice(e.target.value)} aria-invalid={!resolved?.ok && resolved?.needsRepo !== undefined}>
+                <option value="">{repos.length ? 'Found from the PR, or pick one' : 'None found yet: pick a folder'}</option>
+                {repos.map(r => (
+                  <option key={r.path} value={r.path}>
+                    {r.github ?? r.name} · {home(r.path)}{r.usedAt ? ' · used before' : ''}
+                  </option>
+                ))}
+                <option value={OTHER}>Another folder…</option>
+              </select>
+              {choice === OTHER && <input className="field" value={otherPath} onChange={e => setOtherPath(e.target.value)} placeholder="/Users/you/projects/app" spellCheck={false} aria-label="Folder (absolute path)" />}
+            </label>
+            <label className="form-row">
+              <span>Name</span>
+              <input
+                className="field"
+                value={name}
+                onChange={e => {
+                  setName(e.target.value)
+                  setNamed(true)
+                }}
+                placeholder="The PR title or branch name, once found"
+              />
+            </label>
+            <details className="more">
+              <summary>More options</summary>
+              <div className="more-body">
+                <div className="form-pair">
+                  <label className="form-row">
+                    <span>From</span>
+                    <input className="field" type="date" value={since} onChange={e => setSince(e.target.value)} />
+                  </label>
+                  <label className="form-row">
+                    <span>To</span>
+                    <input className="field" type="date" value={until} onChange={e => setUntil(e.target.value)} />
+                  </label>
+                </div>
+                <div className="form-row">
+                  <span>Claude Code sessions on this computer{sessions.length ? ` (${sessions.length})` : ''}</span>
+                  <div className="pick-list" role="group" aria-label="Sessions">
+                    {sessions.length === 0 && <small style={{ padding: 'var(--s-2)', display: 'block' }}>None found for this repository and dates. Sessions from Claude on the web can be pasted below.</small>}
+                    {sessions.map(s => (
+                      <label key={s.sessionId}>
+                        <input type="checkbox" checked={picked.has(s.sessionId)} onChange={e => setPicked(p => { const n = new Set(p); if (e.target.checked) n.add(s.sessionId); else n.delete(s.sessionId); return n })} />
+                        <span style={{ flex: 1 }}>
+                          {s.title}
+                          <br />
+                          <small>{when(s.startedAt)} · {s.messages} messages{s.gitBranch ? ` · ${s.gitBranch}` : ''}</small>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <label className="form-row">
+                  <span>Pasted or exported transcript (secrets are stripped before it is stored)</span>
+                  <textarea className="field" value={paste} onChange={e => setPaste(e.target.value)} placeholder={'User: …\nClaude: …   or a Claude.ai export (JSON)'} style={{ minHeight: 80 }} />
+                </label>
+                <div className="form-pair">
+                  <label className="form-row">
+                    <span>The plan it started from</span>
+                    <select className="field" value={planBoard} onChange={e => setPlanBoard(e.target.value)}>
+                      <option value="">None</option>
+                      {boards.filter(b => !b.name.startsWith('What happened')).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="form-row">
+                    <span>Only these paths</span>
+                    <input className="field" value={paths} onChange={e => setPaths(e.target.value)} placeholder="server, client/src" spellCheck={false} />
+                  </label>
+                </div>
+              </div>
+            </details>
+            {error && <p className="field-note" data-tone="danger">{error}</p>}
+            <div className="dialog-actions">
+              <button type="button" className="btn" data-variant="quiet" onClick={close}>Cancel</button>
+              <button type="button" className="btn" disabled={!ready} onClick={() => void start(false)} title="Read the evidence only; no model call">Just collect</button>
+              <button type="submit" className="btn" data-variant="primary" disabled={!ready} title="Collect, then one model call to build the board">
+                {busy ? 'Starting…' : 'Collect and explain'}
+              </button>
+            </div>
+          </>
+        )}
       </form>
     </dialog>
   )
@@ -239,7 +423,7 @@ export function ChangePage({ id, refreshKey, onOpenBoard, onError }: { id: strin
 
   if (!state) return <div className="page"><div className="page-inner">Loading…</div></div>
   const { change, jobs } = state
-  const running = (kind: Job['kind']) => jobs.some(j => j.kind === kind && j.state === 'running')
+  const running = (kind: Job['kind']) => jobs.some(j => (j.kind === kind || j.kind === 'explain') && j.state === 'running')
   const start = async (work: () => Promise<unknown>) => {
     try {
       await work()
@@ -379,7 +563,7 @@ export function ChangesList({ changes, onOpen, onNew }: { changes: ChangeSummary
       <div className="page-inner">
         <div style={{ display: 'flex', alignItems: 'center' }}>
           <h1 style={{ flex: 1 }}>Changes</h1>
-          <button className="btn" data-variant="primary" onClick={onNew}>Explain a piece of work</button>
+          <button className="btn" data-variant="primary" onClick={onNew}>Explain a change</button>
         </div>
         <p className="panel-note">A change is finished work you want to be able to defend: sessions, commits, PRs and the plan, explained on a board with evidence for every card.</p>
         {changes.length === 0 && <p className="panel-note">None yet.</p>}

@@ -10,6 +10,7 @@ export function BoardMenu({
   onOpen,
   onNew,
   onPlan,
+  onExplain,
   onDelete,
   onClose
 }: {
@@ -18,6 +19,7 @@ export function BoardMenu({
   onOpen: (id: string) => void
   onNew: () => void
   onPlan: () => void
+  onExplain: () => void
   onDelete: () => void
   onClose: () => void
 }) {
@@ -37,6 +39,9 @@ export function BoardMenu({
     <div className="menu" ref={ref} role="menu" style={{ top: 48, left: 12 }}>
       <button className="menu-item" role="menuitem" onClick={onPlan}>
         New board from a plan…
+      </button>
+      <button className="menu-item" role="menuitem" onClick={onExplain}>
+        Explain a change…
       </button>
       <button className="menu-item" role="menuitem" onClick={onNew}>
         New blank board

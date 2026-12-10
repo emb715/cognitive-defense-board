@@ -4,7 +4,7 @@ import type { Change, Layout, Proposal } from '../../core/src/types.ts'
 import { api, watchChanges, type BoardSummary, type BoardView, type ChangeSummary, type CitationInfo, type Job, type Work } from './api.ts'
 import { Canvas } from './Canvas.tsx'
 import { BriefPage } from './brief.tsx'
-import { ChangePage, ChangesList, NewChangeDialog } from './changes.tsx'
+import { ChangePage, ChangesList, ExplainChangeDialog } from './changes.tsx'
 import { commentCounts, CommentsPanel } from './comments.tsx'
 import { DefensePanel } from './defense.tsx'
 import { SummaryPanel } from './summary.tsx'
@@ -382,6 +382,9 @@ export function App() {
         <button className="btn" onClick={() => setPlanOpen(true)}>
           <Icon name="sparkle" /> New from plan
         </button>
+        <button className="btn" onClick={() => setChangeOpen(true)} title="Explain a PR, a branch or a commit range on a board">
+          Explain a change
+        </button>
         {menu && (
           <BoardMenu
             boards={boards}
@@ -391,6 +394,10 @@ export function App() {
             onPlan={() => {
               setMenu(false)
               setPlanOpen(true)
+            }}
+            onExplain={() => {
+              setMenu(false)
+              setChangeOpen(true)
             }}
             onDelete={() => void deleteBoard()}
             onClose={() => setMenu(false)}
@@ -497,7 +504,7 @@ export function App() {
             <p>Describe a plan and Claude lays it out, or explain a piece of finished work you want to be able to defend.</p>
             <div style={{ display: 'flex', gap: 'var(--s-2)', justifyContent: 'center' }}>
               <button className="btn" data-variant="primary" onClick={() => setPlanOpen(true)}>New board from a plan</button>
-              <button className="btn" onClick={() => setChangeOpen(true)}>Explain finished work</button>
+              <button className="btn" onClick={() => setChangeOpen(true)}>Explain a change</button>
               <button className="btn" onClick={() => void newBoard()}>Blank board</button>
             </div>
           </div>
@@ -510,13 +517,17 @@ export function App() {
       </main>
 
       <PlanDialog open={planOpen} onClose={() => setPlanOpen(false)} onSubmit={planBoard} />
-      <NewChangeDialog
+      <ExplainChangeDialog
         open={changeOpen}
         boards={boards}
         onClose={() => setChangeOpen(false)}
-        onCreated={change => {
+        onOpenChange={id => {
           setChangeOpen(false)
-          go({ kind: 'change', id: change.id })
+          go({ kind: 'change', id })
+        }}
+        onOpenBoard={id => {
+          setChangeOpen(false)
+          go({ kind: 'board', id })
         }}
       />
       <AskDialog

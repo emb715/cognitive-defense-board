@@ -4,11 +4,12 @@ import type { AnswerKey } from '../../core/src/defense/answers.ts'
 import type { AreaStanding, Grade, Question, QuestionStanding } from '../../core/src/defense/defense.ts'
 import type { Citation } from '../../core/src/evidence/provenance.ts'
 import type { Change as Work, ChangeSummary } from '../../core/src/evidence/store.ts'
+import type { LocalRepo, Resolved } from '../../core/src/evidence/quick.ts'
 import type { ChangeScope, EvidenceRecord } from '../../core/src/evidence/types.ts'
 import type { Board, Change, Layout, Proposal } from '../../core/src/types.ts'
 import type { Stack, StackPr } from '../../core/src/whathappened/stack.ts'
 
-export type { Stack, StackPr, Thread }
+export type { LocalRepo, Resolved, Stack, StackPr, Thread }
 export type { AnswerKey, AreaStanding, QuestionStanding, ChangeScope, ChangeSummary, Citation, Grade, Job, Question, Work }
 export type CitationInfo = Citation & { title: string; kind: string; source: string; at: number; text: string; redactions: number; /** Who it is by: an author, or "you" / "claude" in a session. */ by?: string }
 export type TimelineRecord = EvidenceRecord & { citation: Citation; redactions: number }
@@ -77,6 +78,11 @@ export const api = {
   createChange: (name: string, scope: ChangeScope) => post<{ change: Work }>('/changes', { name, scope }).then(r => r.change),
   updateChange: (id: string, fields: { name?: string; scope?: ChangeScope }) => call<{ change: Work }>(`/changes/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }).then(r => r.change),
   deleteChange: (id: string) => call<{ ok: true }>(`/changes/${id}`, { method: 'DELETE' }),
+  /** Create a change and start its work: collect, then explain unless `explain` is false. */
+  quickChange: (name: string, scope: ChangeScope, explain: boolean) => post<{ change: Work; job: Job }>('/changes/quick', { name, scope, explain }),
+  /** Read the one box (a PR link, #298, a branch, a range) against a picked folder. */
+  resolveWhat: (text: string, repo: string | undefined, signal?: AbortSignal) => post<Resolved>('/quick/resolve', { text, repo }, signal),
+  repos: (refresh = false) => call<{ repos: LocalRepo[] }>(`/repos${refresh ? '?refresh=1' : ''}`).then(r => r.repos),
   collect: (id: string) => post<{ job: Job }>(`/changes/${id}/collect`).then(r => r.job),
   timeline: (id: string, query: { source?: string[]; q?: string; limit?: number; offset?: number }) => {
     const params = new URLSearchParams()
