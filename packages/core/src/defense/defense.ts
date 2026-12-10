@@ -1,4 +1,4 @@
-import { HEAT_TITLE } from '../diagrams.ts'
+import { HEAT_TITLE, OPTIONS_TITLE, RISK_TITLE } from '../diagrams.ts'
 import type { DatabaseSync } from 'node:sqlite'
 import { cite, githubRepoFrom } from '../evidence/provenance.ts'
 import type { EvidenceStore } from '../evidence/store.ts'
@@ -108,6 +108,8 @@ export function makeQuestions(board: Board, count = 6): Question[] {
   }
 
   for (const card of all_cards) {
+    // The matrices are drawn from the decision and risk cards; asking about them would ask twice.
+    if ((card.role === 'decision' && card.title === OPTIONS_TITLE) || (card.role === 'risk' && card.title === RISK_TITLE)) continue
     const area = card.area || (card.role === 'area' ? card.title : 'the change')
     const where = area === 'the change' ? 'the change' : area
     if (card.role === 'decision') {

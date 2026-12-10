@@ -18,7 +18,8 @@
  *                  .edge-label (an arrow's label, with the sources that back it),
  *                  .card-figure (a card drawn as a diagram: .diagram for parts and flows, .sequence for lifelines,
  *                  .heat for the change map's tiles, .impact for what depends on the change,
- *                  .strip for activity by day), .diff-view and .split (a before/after card),
+ *                  .strip for activity by day, .options for a decision's options against its criteria,
+ *                  .risk-grid for risks by likelihood and impact), .diff-view and .split (a before/after card),
  *                  .tour-bar (the guided tour's place and controls; the board dims around the stop),
  *                  .comment-badge (an item's comment count on the board), .thread and .comment (a comment
  *                  thread in the Comments tab), .comment-composer (writing one), .comment-focus (which item)
@@ -311,6 +312,40 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 .strip .dot[data-lane='reviews'] circle { fill: color-mix(in srgb, var(--warn) 30%, var(--surface)); stroke: var(--warn); }
 .strip .dot[data-lane='failed'] circle { fill: color-mix(in srgb, var(--danger) 30%, var(--surface)); stroke: var(--danger); }
 .strip .dot text { font-size: 11px; font-weight: 600; fill: var(--ink); }
+.options .decision-title { cursor: pointer; }
+.options .decision-title .hit { fill: transparent; }
+.options .decision-title:hover .hit, .options .decision-title:focus-visible .hit { fill: color-mix(in srgb, var(--accent) 8%, transparent); }
+.options .decision-title:focus-visible { outline: none; }
+.options .decision-title text { font-size: var(--text-sm); font-weight: 700; fill: var(--ink); }
+.options .decision-title .red-flag { font-size: var(--text-xs); font-weight: 700; fill: var(--danger); }
+.options .row-band { fill: transparent; }
+.options .row-band[data-odd] { fill: var(--surface-2); }
+.options .criterion-name { font-size: 12px; font-weight: 600; fill: var(--ink-2); }
+.options .option text { font-size: 12px; font-weight: 600; fill: var(--ink); }
+.options .option[data-chosen] text { fill: var(--accent); }
+.options .option[data-inferred] text { font-style: italic; fill: var(--ink-3); }
+.options .chosen { fill: color-mix(in srgb, var(--accent) 6%, transparent); stroke: var(--accent); stroke-width: 2; }
+.options .cell text { font-size: 11.5px; fill: var(--ink-2); }
+.options .cell[data-rating='good'] text { fill: var(--ok); }
+.options .cell[data-rating='ok'] text { fill: var(--warn); }
+.options .cell[data-rating='poor'] text { fill: var(--danger); }
+.options .cell[data-rating='none'] text { fill: var(--ink-3); font-style: italic; }
+.risk-grid .zone { fill: var(--surface-2); stroke: var(--line); }
+.risk-grid .zone[data-heat='2'] { fill: color-mix(in srgb, var(--warn) 12%, var(--surface)); }
+.risk-grid .zone[data-heat='3'] { fill: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
+.risk-grid .zone[data-heat='4'] { fill: color-mix(in srgb, var(--danger) 22%, var(--surface)); }
+.risk-grid .tick { font-size: 12px; fill: var(--ink-2); }
+.risk-grid .axis { font-size: 12px; font-weight: 700; fill: var(--ink-2); }
+.risk-grid .risk-dot { cursor: pointer; }
+.risk-grid .risk-dot:focus-visible { outline: none; }
+.risk-grid .risk-dot circle, .risk-grid .risk-dot rect { fill: var(--danger); stroke: var(--surface); stroke-width: 2; }
+.risk-grid .risk-dot[data-kind='loose_end'] circle { fill: var(--surface); stroke: var(--warn); stroke-width: 2.5; }
+.risk-grid .risk-dot[data-kind='follow_up'] rect { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
+.risk-grid .dot-n { font-size: 10px; font-weight: 700; fill: var(--accent-ink); }
+.risk-grid .risk-dot[data-kind='loose_end'] .dot-n, .risk-grid .risk-dot[data-kind='follow_up'] .dot-n { fill: var(--ink); }
+.risk-grid .dot-label { font-size: 12px; fill: var(--ink); }
+.risk-grid .risk-dot:hover .dot-label, .risk-grid .risk-dot:focus-visible .dot-label { text-decoration: underline; }
+.risk-grid .more { font-size: var(--text-xs); font-style: italic; fill: var(--ink-3); }
 .diff-view { display: flex; flex-direction: column; gap: var(--s-2); }
 .diff-summary { margin: 0; color: var(--ink-3); }
 .split { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/1.45 ui-monospace, monospace; border: 1px solid var(--line); border-radius: var(--r-sm); }
