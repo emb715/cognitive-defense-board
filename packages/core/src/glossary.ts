@@ -1,5 +1,5 @@
 /**
- * The glossary: domain terms a change uses ("installment", "GlobalQuestDate") with a one-sentence
+ * The glossary: domain terms a change uses ("settlement window", "RefundBlock") with a one-sentence
  * meaning. The board writes them on one card, a line per term; the board and the brief find them
  * in card text so a reader can hover a term for its meaning. Pure: no markup.
  */
@@ -28,7 +28,7 @@ export function parseGlossary(body: string): Term[] {
 
 /**
  * Whether a term is matched exactly as written. Identifier-like terms (a capital past the first
- * letter, a digit or an underscore: GlobalQuestDate, max_hp) are; plain words (installment,
+ * letter, a digit or an underscore: RefundBlock, max_retries) are; plain words (window,
  * Quest log) match in any case and also in the plural.
  */
 export const exactCase = (term: string) => /[A-Z]/.test(term.slice(1)) || /[\d_]/.test(term)
@@ -60,7 +60,7 @@ export function findTerms(text: string, terms: Term[]): TermMatch[] {
       // Before: the start, a space, or opening punctuation that itself follows a space.
       let i = start - 1
       while (i >= 0 && OPEN.has(text[i]!)) i -= 1
-      // After: the end, a space, or closing punctuation followed by one ("installment." ends a sentence; "date.now" is code).
+      // After: the end, a space, or closing punctuation followed by one ("window." ends a sentence; "date.now" is code).
       let j = end
       while (j < text.length && CLOSE.has(text[j]!)) j += 1
       if (space(text[i]) && space(text[j]) && free(start, end)) out.push({ start, end, term })

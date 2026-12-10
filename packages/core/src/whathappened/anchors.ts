@@ -71,7 +71,7 @@ async function anchorGroups<T extends Anchorable>(evidence: EvidenceStore, chang
           at = text ? findLine(text, step.symbol) : undefined
         }
       }
-      // Last, the step's own label (`AdminCommand::GlobalQuestDate { now }`, `message 2123`), but only
+      // Last, the step's own label (`Command::RefundRequest { id }`, `message 409`), but only
       // inside the file the model named: a label is a weaker signal than a symbol.
       if (!at && step.path && lines(step.path)) {
         path = step.path
@@ -106,7 +106,7 @@ const STOP = new Set(['via', 'and', 'the', 'then', 'with', 'for', 'from', 'into'
 
 /**
  * The names to look for in a step's symbol, best first. A model writes symbols loosely:
- * `AdminCommand::GlobalQuestDate { now }`, `MarkBossDead via BossIndex`, or a legacy name whose
+ * `Command::RefundRequest { id }`, `MarkRefundPaid via PaymentId`, or a legacy name whose
  * port is snake_case. So: the last segment of the first path, then the other identifiers, each
  * also as snake_case, and message ids (numbers of 4+ digits) last.
  */
