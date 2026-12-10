@@ -1,8 +1,8 @@
-import { layoutFlow, layoutSequence } from '../diagrams.ts'
+import { cardinalityEnds, layoutEntities, layoutFlow, layoutRiskMatrix, layoutSequence, layoutStates, parseOptions, riskLevels, type EntityInput, type OptionsMatrix, type RiskKind } from '../diagrams.ts'
 import { layoutContext, layoutThreat, noCheck, type ContextInput } from '../context-diagrams.ts'
 import { splitTerms, type Term } from '../glossary.ts'
 import type { DiffRow } from './diffs.ts'
-import type { AnswerItem, AnswerKey, AnswerSection, Cited, Diagram, GlossaryView, SequenceView, ThreatView } from './answers.ts'
+import type { AnswerItem, AnswerKey, AnswerSection, Cited, Diagram, GlossaryView, LifecycleView, SequenceView, ThreatView } from './answers.ts'
 
 /**
  * The defense brief: one page to read before a review. Where you stand on the whiteboard test,
@@ -171,6 +171,56 @@ function sequences(key: AnswerKey): string {
     .join('')
 }
 
+/** A lifecycle as a state diagram: rounded states, the initial dot, final states double-bordered, labelled transitions. */
+export function stateSvg(l: LifecycleView): string {
+  const g = layoutStates(l)
+  const { w: W, h: H } = g.box
+  const marker = '<defs><marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrowhead"/></marker></defs>'
+  const start = g.start ? `<circle class="state-start" cx="${g.start.x}" cy="${g.start.y}" r="7"/><path class="transition" d="${g.start.path}" marker-end="url(#state-arrow)"/>` : ''
+  const states = g.nodes
+    .map(n => `<g class="state${n.final ? ' final' : ''}"><title>${esc(n.name)}${n.initial ? ' (starts here)' : ''}${n.final ? ' (ends here)' : ''}</title><rect x="${n.x}" y="${n.y}" width="${W}" height="${H}" rx="${H / 2}"/>${n.final ? `<rect class="inner" x="${n.x + 4}" y="${n.y + 4}" width="${W - 8}" height="${H - 8}" rx="${H / 2 - 4}"/>` : ''}<text x="${n.x + W / 2}" y="${n.y + H / 2 + 4}" text-anchor="middle">${esc(n.label)}</text></g>`)
+    .join('')
+  const edges = g.edges.map(e => `<path class="transition" d="${e.d}" marker-end="url(#state-arrow)"/>`).join('')
+  const labels = g.edges
+    .map((e, i) => {
+      const code = l.transitions[i]?.code
+      const text = `<text class="transition-label" x="${e.label.x}" y="${e.label.y}" text-anchor="middle">${esc(e.text)}<title>${esc(`${e.from} → ${e.to}: ${e.trigger}${e.guard ? ` [if ${e.guard}]` : ''}`)}</title></text>`
+      return code?.href?.startsWith('https://') ? `<a href="${esc(code.href)}">${text}</a>` : text
+    })
+    .join('')
+  return `<svg class="states" viewBox="0 0 ${g.width} ${g.height}" role="img" aria-label="${esc(l.title)}: ${l.states.length} states and ${l.transitions.length} transitions">${marker}${start}${edges}${states}${labels}</svg>`
+}
+
+function lifecycles(key: AnswerKey): string {
+  return key.lifecycles
+    .map(l => `<div class="walk"><h3>${esc(l.title)}</h3>${l.initial || l.finals.length ? `<p class="muted">${l.initial ? `Starts in ${esc(l.initial)}` : ''}${l.initial && l.finals.length ? '; ' : ''}${l.finals.length ? `ends in ${esc(l.finals.join(', '))}` : ''}</p>` : ''}${stateSvg(l)}
+<ol class="steps">${l.transitions
+      .map(
+        t => `<li><strong>${esc(t.from)}</strong> → <strong>${esc(t.to)}</strong>: ${esc(t.trigger)}${t.guard ? ` <span class="muted">if ${esc(t.guard)}</span>` : ''}${
+          t.code ? ` <a class="cite" href="${esc(t.code.href ?? '#')}" rel="noreferrer noopener">${esc(t.code.label)}</a><code class="line">${esc(t.code.quote ?? t.code.title)}</code>` : t.path ? ` <span class="cite inferred" title="The line was not found in the code at the change's last commit">${esc(t.path)}: line not found</span>` : ''
+        }</li>`
+      )
+      .join('')}</ol>${cites(l.evidence, l.evidence.length === 0 && !l.transitions.some(t => t.code))}${l.question || l.latest ? yours({ title: l.title, fields: {}, body: '', evidence: [], inferred: false, prompt: l.question, latest: l.latest }) : ''}</div>`)
+    .join('')
+}
+
+/** The data model: each structure a box listing its fields, relations as lines with how many on each end. */
+export function dataModelSvg(entities: EntityInput[]): string {
+  const g = layoutEntities(entities)
+  const boxes = g.entities
+    .map(e => {
+      const rows = e.rows.length
+        ? e.rows.map((f, i) => `<text class="field" x="${e.x + 12}" y="${e.y + 50 + i * 20}">${esc(f.name)}<tspan class="field-type"> ${esc(f.type)}</tspan>${f.note ? `<tspan class="field-note"> ${esc(f.note)}</tspan>` : ''}</text>`).join('') + (e.more ? `<text class="field-note" x="${e.x + 12}" y="${e.y + 50 + e.rows.length * 20}">… ${e.more} more</text>` : '')
+        : e.note ? `<text class="field-note" x="${e.x + 12}" y="${e.y + 50}">${esc(e.note)}</text>` : ''
+      return `<g class="entity"><title>${esc(entities.find(x => x.id === e.id)?.name ?? e.name)}</title><rect x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" rx="8"/><line x1="${e.x}" y1="${e.y + 32}" x2="${e.x + e.w}" y2="${e.y + 32}"/><text class="entity-name" x="${e.x + 12}" y="${e.y + 21}">${esc(e.name)}</text>${rows}</g>`
+    })
+    .join('')
+  const lines = g.edges
+    .map(r => `<path class="relation" d="${r.path}"/>${r.ends.map(x => `<text class="cardinality" x="${x.x}" y="${x.y}" text-anchor="${x.anchor}">${esc(x.text)}</text>`).join('')}${r.label ? `<text class="relation-label" x="${r.label.x}" y="${r.label.y}" text-anchor="middle">${esc(r.label.text)}</text>` : ''}`)
+    .join('')
+  return `<svg class="data-model" viewBox="0 0 ${g.width} ${g.height}" role="img" aria-label="Data model: ${entities.length} structures and ${g.edges.length} relations">${lines}${boxes}</svg>`
+}
+
 function decisionLog(key: AnswerKey): string {
   if (!key.requirements.length) return ''
   return `<h3 class="sub">What was asked for, and what answered it</h3><table class="log"><thead><tr><th></th><th>Asked for</th><th>Decisions that serve it</th></tr></thead><tbody>${key.requirements
@@ -197,7 +247,7 @@ function context(key: AnswerKey): string {
 
 function howItWorks(s: AnswerSection, key: AnswerKey): string {
   const d = key.diagram
-  if (!d) return `${context(key)}<p class="muted">The board has no diagram yet. Explain the change again to draw one.</p>`
+  if (!d) return `${context(key)}<p class="muted">The board has no diagram yet. Explain the change again to draw one.</p>${sequences(key)}${lifecycles(key)}`
   return `${context(key)}${key.context ? '<h3 class="sub">The change itself</h3>' : ''}${diagramSvg(d)}
 <ol class="flows">${d.flows
     .map(f => {
@@ -205,7 +255,7 @@ function howItWorks(s: AnswerSection, key: AnswerKey): string {
       return `<li><strong>${name(f.from)}</strong> → <strong>${name(f.to)}</strong>${f.label ? `: ${esc(f.label)}` : ''}${f.evidence.length ? cites(f.evidence, false) : ''}</li>`
     })
     .join('')}</ol>
-${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${cites(d.evidence, d.evidence.length === 0)}${s.items.map(yours).join('')}${sequences(key)}`
+${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${cites(d.evidence, d.evidence.length === 0)}${s.items.map(yours).join('')}${sequences(key)}${lifecycles(key)}`
 }
 
 function decisions(s: AnswerSection): string {
@@ -232,6 +282,71 @@ ${serves}${owner}${quotes(i.evidence)}${cites(i.evidence, i.inferred)}${yours(i)
     .join('')}</div>`
 }
 
+const RATING_MARK = { good: '●', ok: '◐', poor: '○' } as const
+
+/** One decision's options across and criteria down, the chosen column marked; a table, so it reads without a drawing. */
+export function optionsTable(title: string, m: OptionsMatrix, redFlag: boolean): string {
+  const head = m.options
+    .map(o => `<th scope="col" class="${o.chosen ? 'chosen' : ''}">${esc(o.name)}${o.chosen ? '<span class="tag">chosen</span>' : ''}${o.inferred ? '<span class="cite inferred" title="No evidence backs this option">inferred</span>' : ''}</th>`)
+    .join('')
+  const rows = m.criteria
+    .map(
+      (c, r) =>
+        `<tr><th scope="row">${esc(c)}</th>${m.options
+          .map(o => {
+            const cell = o.cells[r]
+            const note = cell?.note ? `<span class="cell-note">${esc(cell.note)}</span>` : ''
+            return `<td class="${[o.chosen ? 'chosen' : '', cell?.rating ?? 'none'].filter(Boolean).join(' ')}">${cell?.rating ? `${RATING_MARK[cell.rating]} ${cell.rating}` : '<span class="muted">not assessed</span>'}${note}</td>`
+          })
+          .join('')}</tr>`
+    )
+    .join('')
+  return `<table class="options-matrix"><caption>${esc(title)}${redFlag ? ' <span class="flag">⚑ the agent picked it</span>' : ''}</caption><thead><tr><th scope="col">Weighed on</th>${head}</tr></thead><tbody>${rows}</tbody></table>`
+}
+
+/** The Decisions section's matrices: every decision whose card compares its options. */
+function optionsTables(s: AnswerSection): string {
+  const compared = s.items.flatMap(i => {
+    const m = parseOptions(i.body)
+    return m ? [optionsTable(i.title, m, i.owner === 'agent') + cites(i.evidence, i.inferred)] : []
+  })
+  return compared.length ? `<h3 class="sub">How the options compare</h3><div class="matrices">${compared.join('')}</div>` : ''
+}
+
+const KIND_NAME = { risk: 'Risk', loose_end: 'Loose end', follow_up: 'Follow-up' } as const
+const riskKind = (i: AnswerItem): RiskKind => (i.role === 'loose_end' || i.role === 'follow_up' ? i.role : 'risk')
+const riskTitle = (i: AnswerItem) => i.title.replace(/^(Risk|Loose end|Follow-up): /, '')
+/** A risk card's text without the likelihood and impact lines the grid already shows. */
+const riskText = (body: string) => body.split('\n').filter(l => !/^(Likelihood|Impact): (low|medium|high)\s*$/i.test(l)).join('\n')
+
+/** Risks on a likelihood × impact grid, numbered as in the list under it. */
+export function riskSvg(risks: AnswerItem[]): string {
+  const l = layoutRiskMatrix(risks.map((r, i) => ({ id: String(i), title: riskTitle(r), kind: riskKind(r), ...riskLevels(r.body) })))
+  if (!l.dots.length && !l.more.length) return ''
+  const zones = l.cells.map(c => `<rect class="zone heat-${c.heat}" x="${c.x + 2}" y="${c.y + 2}" width="${c.w - 4}" height="${c.h - 4}" rx="8"/>`).join('')
+  const ticks = [...l.xTicks.map(t => `<text class="tick" x="${t.x}" y="${t.y}" text-anchor="middle">${t.label}</text>`), ...l.yTicks.map(t => `<text class="tick" x="${t.x}" y="${t.y}" text-anchor="end">${t.label}</text>`)].join('')
+  const dots = l.dots
+    .map(d => {
+      const mark = d.kind === 'follow_up' ? `<rect x="${d.x - 9}" y="${d.y - 9}" width="18" height="18" rx="3"/>` : `<circle cx="${d.x}" cy="${d.y}" r="9"/>`
+      return `<g class="risk-dot ${d.kind}"><title>${d.n}. ${KIND_NAME[d.kind]}: ${esc(d.title)}</title>${mark}<text class="dot-n" x="${d.x}" y="${d.y + 4}" text-anchor="middle">${d.n}</text><text class="dot-label" x="${d.x + 16}" y="${d.y + 4}">${esc(d.label)}</text></g>`
+    })
+    .join('')
+  const more = l.more.map(m => `<text class="more" x="${m.x}" y="${m.y}">${esc(m.text)}</text>`).join('')
+  return `<svg class="risk-grid" viewBox="0 0 ${l.width} ${l.height}" role="img" aria-label="${l.dots.length} of ${risks.length} risks placed by likelihood and impact">${zones}${ticks}<text class="axis" x="${l.xTitle.x}" y="${l.xTitle.y}" text-anchor="middle">Likelihood →</text><text class="axis" x="${l.yTitle.x}" y="${l.yTitle.y}">↑ Impact</text>${dots}${more}</svg>`
+}
+
+function risks(key: AnswerKey): string {
+  if (!key.risks.length) return ''
+  const items = key.risks
+    .map(r => {
+      const { likelihood, impact } = riskLevels(r.body)
+      const rated = likelihood || impact ? ` <span class="muted">likelihood ${likelihood ?? 'not rated'} · impact ${impact ?? 'not rated'}</span>` : ''
+      return `<li class="${riskKind(r)}"><span class="kind">${KIND_NAME[riskKind(r)]}</span> <strong>${esc(riskTitle(r))}</strong>${rated} ${esc(riskText(r.body))}${cites(r.evidence, r.inferred)}</li>`
+    })
+    .join('')
+  return `<section id="risks"><h2>Risks and loose ends</h2>${riskSvg(key.risks)}<ol class="risks">${items}</ol></section>`
+}
+
 function table(items: AnswerItem[], columns: Array<[string, (i: AnswerItem) => string, string?]>, rowId?: (n: number) => string): string {
   return `<table><thead><tr>${columns.map(([h]) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${items
     .map((i, n) => `<tr class="${i.status ?? ''}"${rowId ? ` id="${esc(rowId(n))}"` : ''}>${columns.map(([, get, cls]) => `<td class="${cls ?? ''}">${get(i)}</td>`).join('')}</tr>
@@ -244,7 +359,7 @@ function section(s: AnswerSection, n: number, key: AnswerKey): string {
   const f = (name: string, alt?: string) => (i: AnswerItem) => esc(i.fields[name] ?? (alt ? i.fields[alt] : '') ?? '') || '<span class="muted">not recorded</span>'
   if (!s.items.length && s.kind !== 'how_it_works') body = '<p class="muted">Nothing on the board answers this yet. Explain the change again, or add the evidence (sessions, transcripts) that holds the answer.</p>'
   else if (s.kind === 'how_it_works') body = howItWorks(s, key)
-  else if (s.kind === 'why_not') body = decisionLog(key) + decisions(s)
+  else if (s.kind === 'why_not') body = optionsTables(s) + decisionLog(key) + decisions(s)
   else if (s.kind === 'hostile') {
     // The picture first; when it has one input per row, each input links to its row.
     const t = key.threat
@@ -257,7 +372,7 @@ function section(s: AnswerSection, n: number, key: AnswerKey): string {
     ], linked ? n => `threat-${n}` : undefined)
   }
   else if (s.kind === 'data_structure')
-    body = table(s.items, [
+    body = (key.dataModel ? dataModelSvg(key.dataModel) : '') + table(s.items, [
       ['Holds', i => `<strong>${esc(i.title)}</strong>`],
       ['Shape', f('Shape')],
       ['Read and written', f('Read and written')],
@@ -377,6 +492,7 @@ function shown(key: AnswerKey): AnswerKey {
     ...key,
     five: key.five.map(s => ({ ...s, items: s.items.map(plain) })),
     sequences: key.sequences.map(q => ({ ...q, question: undefined, latest: undefined })),
+    lifecycles: key.lifecycles.map(q => ({ ...q, question: undefined, latest: undefined })),
     impact: key.impact.map(plain),
     risks: key.risks.map(plain),
     plan: key.plan.map(plain),
@@ -398,9 +514,7 @@ export function toBriefHtml(input: AnswerKey): string {
     impact(key),
     churn(key),
     beforeAfter(key),
-    key.risks.length
-      ? `<section id="risks"><h2>Risks and loose ends</h2><ul class="risks">${key.risks.map(r => `<li><strong>${esc(r.title)}</strong> ${esc(r.body)}${cites(r.evidence, r.inferred)}</li>`).join('')}</ul></section>`
-      : '',
+    risks(key),
     key.plan.length
       ? `<section id="plan"><h2>Plan vs. actual</h2><div class="cards">${key.plan.map(p => `<article class="card"><h3>${esc(p.title)}</h3><p class="pre">${esc(p.body)}</p>${cites(p.evidence, p.inferred)}</article>`).join('')}</div></section>`
       : '',
@@ -433,6 +547,34 @@ ${rest}`, key.glossary?.terms ?? [])}
 </body>
 </html>
 `
+}
+
+const cellText = (text: string) => text.replace(/\|/g, '\\|').replace(/\n/g, ' ')
+
+/** A decision's matrix as a Markdown table: criteria down, options across, the chosen one in bold. */
+export function optionsMarkdown(m: OptionsMatrix): string[] {
+  return [
+    `| Weighed on | ${m.options.map(o => (o.chosen ? `**${cellText(o.name)}** (chosen)` : cellText(o.name)) + (o.inferred ? ' _(inferred)_' : '')).join(' | ')} |`,
+    `|---|${m.options.map(() => '---').join('|')}|`,
+    ...m.criteria.map((c, r) => `| ${cellText(c)} | ${m.options.map(o => {
+      const cell = o.cells[r]
+      return cell?.rating ? `${cell.rating}${cell.note ? `: ${cellText(cell.note)}` : ''}` : '_not assessed_'
+    }).join(' | ')} |`)
+  ]
+}
+
+/** The risk grid as a Markdown table: impact down (high first), likelihood across, each cell its risks' numbers. */
+export function riskMarkdown(risks: AnswerItem[]): string[] {
+  const rated = risks.map((r, n) => ({ n: n + 1, ...riskLevels(r.body) }))
+  if (!rated.some(r => r.likelihood && r.impact)) return []
+  const levels = ['low', 'medium', 'high'] as const
+  const cell = (l: string, i: string) => rated.filter(r => r.likelihood === l && r.impact === i).map(r => `#${r.n}`).join(', ')
+  return [
+    '| Impact ↓ / Likelihood → | low | medium | high |',
+    '|---|---|---|---|',
+    ...[...levels].reverse().map(i => `| **${i}** | ${levels.map(l => cell(l, i) || ' ').join(' | ')} |`),
+    ''
+  ]
 }
 
 /** The same brief as Markdown, answers included, for pasting into a doc or a PR. */
@@ -472,14 +614,35 @@ export function toBriefMarkdown(input: AnswerKey): string {
         out.push(`**${seq.title}**${seq.trigger ? ` (starts when ${seq.trigger})` : ''}`, '', ...seq.steps.map(st => `${st.n}. ${st.from} → ${st.to}: ${st.label}${st.code ? ` (${link(st.code)})` : ''}`), '')
       }
     }
+    if (s.kind === 'how_it_works') {
+      for (const l of key.lifecycles) {
+        const ends = [l.initial ? `starts in ${l.initial}` : '', l.finals.length ? `ends in ${l.finals.join(', ')}` : ''].filter(Boolean).join('; ')
+        out.push(`**Lifecycle: ${l.title}**${ends ? ` (${ends})` : ''}`, '', ...l.transitions.map(t => `- ${t.from} → ${t.to}: ${t.trigger}${t.guard ? ` (if ${t.guard})` : ''}${t.code ? ` (${link(t.code)})` : ''}`), '')
+      }
+    }
     if (s.kind === 'how_it_works' && key.diagram) {
       const name = (id: string) => key.diagram!.parts.find(p => p.id === id)?.name ?? id
       out.push(...key.diagram.parts.map(p => `- **${p.name}**: ${p.does}`), '', ...key.diagram.flows.map((f, i) => `${i + 1}. ${name(f.from)} → ${name(f.to)}${f.label ? `: ${f.label}` : ''}${cl(f.evidence, false)}`), '', key.diagram.summary, '')
       out.push(...s.items.map(your).filter(Boolean))
     } else {
+      if (s.kind === 'why_not') {
+        const compared = s.items.flatMap(i => {
+          const m = parseOptions(i.body)
+          return m ? [{ i, m }] : []
+        })
+        if (compared.length) out.push('**How the options compare**', '')
+        for (const { i, m } of compared) out.push(`_${i.title}_${i.owner === 'agent' ? ' (red flag: the agent picked it)' : ''}`, '', ...optionsMarkdown(m), '')
+      }
       for (const i of s.items) {
         const owner = i.owner === 'agent' ? ' **Red flag: the agent picked it.**' : ''
-        out.push(`- **${i.title}**${owner}${cl(i.evidence, i.inferred)}`, ...Object.entries(i.fields).map(([k, v]) => `  - ${k}: ${v}`))
+        // The matrix lines read as the table above, not as fields.
+        out.push(`- **${i.title}**${owner}${cl(i.evidence, i.inferred)}`, ...Object.entries(i.fields).filter(([k, v]) => v && k !== 'Compared on').map(([k, v]) => `  - ${k}: ${v}`))
+        if (s.kind === 'data_structure') {
+          const m = key.dataModel?.find(e => e.name === i.title)
+          if (m?.fields.length) out.push(`  - Fields: ${m.fields.map(f => `${f.name} (${f.type}${f.note ? `, ${f.note}` : ''})`).join('; ')}`)
+          const ends = (c: string) => cardinalityEnds(c)?.join(' to ') ?? c
+          if (m?.relations.length) out.push(`  - Relations: ${m.relations.map(r => `${ends(r.cardinality)} ${key.dataModel!.find(e => e.id === r.to)?.name ?? ''}${r.label ? ` (${r.label})` : ''}`.trim()).join('; ')}`)
+        }
         const said = i.evidence.filter(c => c.quote && c.speaker && c.speaker !== 'unknown').slice(0, 2)
         out.push(...said.map(c => `  - > ${c.speaker === 'you' ? 'You' : c.speaker === 'Claude' ? 'Claude' : 'A reviewer'}: ${c.quote}`))
         const y = your(i)
@@ -497,7 +660,14 @@ export function toBriefMarkdown(input: AnswerKey): string {
       out.push(`**${d.path}** (+${d.additions} −${d.deletions}, ${d.commit})${cl(d.evidence, false)}`, '', `${fence}diff`, ...body, fence, '')
     }
   }
-  if (key.risks.length) out.push('## Risks and loose ends', '', ...key.risks.map(r => `- **${r.title}**: ${r.body}${cl(r.evidence, r.inferred)}`), '')
+  if (key.risks.length) {
+    out.push('## Risks and loose ends', '', ...riskMarkdown(key.risks))
+    out.push(...key.risks.map((r, n) => {
+      const { likelihood, impact } = riskLevels(r.body)
+      const rated = likelihood || impact ? ` _(likelihood ${likelihood ?? 'not rated'}, impact ${impact ?? 'not rated'})_` : ''
+      return `${n + 1}. **${r.title}**${rated}: ${riskText(r.body).replace(/\n/g, ' ')}${cl(r.evidence, r.inferred)}`
+    }), '')
+  }
   if (key.study.items.length) out.push('## Re-read before the review', '', ...key.study.items.map(c => `- [${c.studied ? 'x' : ' '}] ${link(c)} ${c.title}`), '')
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
 }
@@ -554,6 +724,22 @@ section { display: flex; flex-direction: column; gap: 12px; padding: 22px; backg
 .actor rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
 .actor text { font-size: 12px; font-weight: 700; fill: var(--ink); }
 .lifeline { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.states, .data-model { width: 100%; height: auto; max-height: 620px; }
+.state rect { fill: var(--surface-2); stroke: var(--accent); stroke-width: 1.5; }
+.state.final rect.inner { fill: none; stroke-width: 1.2; }
+.state text { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
+.state-start { fill: var(--ink); }
+.transition { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+.transition-label, .relation-label, .cardinality { font-size: 11.5px; fill: var(--ink-2); paint-order: stroke; stroke: var(--paper); stroke-width: 4px; }
+a .transition-label { fill: var(--accent); text-decoration: underline; }
+.cardinality { font-weight: 700; fill: var(--accent); }
+.entity rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.entity line { stroke: var(--line); }
+.entity-name { font-size: 13px; font-weight: 700; fill: var(--ink); }
+.field { font: 12px ui-monospace, monospace; fill: var(--ink); }
+.field-type { fill: var(--ink-2); }
+.field-note { font: italic 11.5px ui-sans-serif, system-ui, sans-serif; fill: var(--ink-3); }
+.relation { fill: none; stroke: var(--ink-3); stroke-width: 1.6; }
 .step { fill: none; stroke: var(--accent); stroke-width: 1.8; }
 .step-label { font-size: 11.5px; fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
 a .step-label { fill: var(--accent); text-decoration: underline; }
@@ -601,24 +787,24 @@ tr.detail td { padding: 0 8px 12px; border-bottom: 1px solid var(--line); }
 .glossary { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
 .glossary dt { font: 600 13px ui-monospace, monospace; color: var(--ink); text-transform: none; letter-spacing: 0; }
 .where { display: flex; flex-direction: column; gap: 8px; }
-.c4-system rect { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 6 5; }
-.c4-person rect, .c4-external rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
-.c4-external rect { stroke-dasharray: 3 3; }
-.c4-container rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
-.c4-container.changed rect { fill: color-mix(in srgb, var(--accent) 16%, var(--surface)); stroke: var(--accent); stroke-width: 2.5; }
-.zone rect { fill: color-mix(in srgb, var(--ok) 6%, transparent); stroke: var(--ok); stroke-width: 1.5; stroke-dasharray: 7 5; }
-.zone-name { font-weight: 700; font-size: 13px; fill: var(--ink); }
-.zone-tag { font-size: 11px; fill: var(--ok); text-transform: uppercase; letter-spacing: .06em; }
-.hostile rect { fill: color-mix(in srgb, var(--bad) 10%, var(--surface)); stroke: var(--bad); stroke-width: 1.5; }
-.input path { fill: none; stroke: var(--accent); stroke-width: 1.8; }
-.input circle { fill: var(--accent); }
-.input rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
-.input .check { font-size: 11.5px; fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
-.input.gap path { stroke: var(--bad); stroke-dasharray: 5 4; }
-.input.gap circle { fill: var(--bad); }
-.input.gap .check { fill: var(--bad); font-weight: 700; }
-#threat-arrow path { fill: var(--accent); } #threat-arrow-gap path { fill: var(--bad); }
-a .input:hover rect { stroke: var(--accent); }
+.c4 .c4-system rect { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.c4 .c4-person rect, .c4 .c4-external rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+.c4 .c4-external rect { stroke-dasharray: 3 3; }
+.c4 .c4-container rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.c4 .c4-container.changed rect { fill: color-mix(in srgb, var(--accent) 16%, var(--surface)); stroke: var(--accent); stroke-width: 2.5; }
+.threat .zone rect { fill: color-mix(in srgb, var(--ok) 6%, transparent); stroke: var(--ok); stroke-width: 1.5; stroke-dasharray: 7 5; }
+.threat .zone-name { font-weight: 700; font-size: 13px; fill: var(--ink); }
+.threat .zone-tag { font-size: 11px; fill: var(--ok); text-transform: uppercase; letter-spacing: .06em; }
+.threat .hostile rect { fill: color-mix(in srgb, var(--bad) 10%, var(--surface)); stroke: var(--bad); stroke-width: 1.5; }
+.threat .input path { fill: none; stroke: var(--accent); stroke-width: 1.8; }
+.threat .input circle { fill: var(--accent); }
+.threat .input rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+.threat .input .check { font-size: 11.5px; fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.threat .input.gap path { stroke: var(--bad); stroke-dasharray: 5 4; }
+.threat .input.gap circle { fill: var(--bad); }
+.threat .input.gap .check { fill: var(--bad); font-weight: 700; }
+.threat #threat-arrow path { fill: var(--accent); } .threat #threat-arrow-gap path { fill: var(--bad); }
+.threat a .input:hover rect { stroke: var(--accent); }
 .cites { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
 .cite { padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font: 11.5px/1.6 ui-monospace, monospace; color: var(--accent); text-decoration: none; background: var(--surface); }
 .cite.studied { border-color: var(--ok); color: var(--ok); }
@@ -636,6 +822,34 @@ a .input:hover rect { stroke: var(--accent); }
 .note { padding: 10px 14px; border-radius: 10px; background: var(--paper); }
 .note p { margin: 4px 0 0; }
 .risks { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.risks .kind { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--bad); }
+.risks .loose_end .kind { color: var(--warn); }
+.risks .follow_up .kind { color: var(--accent); }
+.risk-grid { width: 100%; height: auto; max-height: 520px; }
+.risk-grid .zone { fill: var(--surface-2); stroke: var(--line); }
+.risk-grid .zone.heat-2 { fill: color-mix(in srgb, var(--warn) 12%, var(--surface)); }
+.risk-grid .zone.heat-3 { fill: color-mix(in srgb, var(--bad) 12%, var(--surface)); }
+.risk-grid .zone.heat-4 { fill: color-mix(in srgb, var(--bad) 22%, var(--surface)); }
+.risk-grid .tick { font-size: 12px; fill: var(--ink-2); }
+.risk-grid .axis { font-size: 12px; font-weight: 700; fill: var(--ink-2); }
+.risk-grid .risk-dot circle, .risk-grid .risk-dot rect { fill: var(--bad); stroke: var(--surface); stroke-width: 2; }
+.risk-grid .risk-dot.loose_end circle { fill: var(--surface); stroke: var(--warn); stroke-width: 2.5; }
+.risk-grid .risk-dot.follow_up rect { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
+.risk-grid .dot-n { font-size: 10px; font-weight: 700; fill: #fff; }
+.risk-grid .risk-dot.loose_end .dot-n, .risk-grid .risk-dot.follow_up .dot-n { fill: var(--ink); }
+.risk-grid .dot-label { font-size: 12px; fill: var(--ink); }
+.risk-grid .more { font-size: 11px; font-style: italic; fill: var(--ink-3); }
+.matrices { display: flex; flex-direction: column; gap: 18px; }
+.options-matrix caption { text-align: left; font-weight: 700; padding: 0 0 6px; }
+.options-matrix caption .flag { color: var(--bad); font-size: 13px; }
+.options-matrix th.chosen { color: var(--accent); }
+.options-matrix .tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 10px; background: var(--accent); color: #fff; }
+.options-matrix td.chosen, .options-matrix th.chosen { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.options-matrix td.good { color: var(--ok); }
+.options-matrix td.ok { color: var(--warn); }
+.options-matrix td.poor { color: var(--bad); }
+.options-matrix .cell-note { display: block; font-size: 12.5px; color: var(--ink-2); }
+.options-matrix .cite { margin-left: 6px; }
 .timeline { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .timeline li { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-top: 4px solid var(--accent); background: var(--paper); border-radius: 0 0 10px 10px; font-size: 13px; }
 .when { font-weight: 700; }

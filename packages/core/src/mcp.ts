@@ -314,7 +314,7 @@ export function createMcpServer(source: BoardStore | Services = createServices()
     'whathappened_write',
     {
       title: 'Write the "What happened" board',
-      description: 'Build the "What happened" board for a change from findings you wrote after reading whathappened_evidence. It follows the whiteboard test: how it works (parts and flows), why X and not Y (decisions, options, whose reason), what if an actor is hostile (trust boundaries), what data structure and why, where it fails (failure modes, invariants); plus system context, system impact, risks, plan vs. actual and a glossary of domain terms. Every item cites handles (E12) from that pack; an item citing none is shown as inferred. Rebuilding replaces the previous build on the same board.',
+      description: 'Build the "What happened" board for a change from findings you wrote after reading whathappened_evidence. It follows the whiteboard test: how it works (parts and flows, walk-throughs, lifecycles as state diagrams), why X and not Y (decisions, options, whose reason), what if an actor is hostile (trust boundaries), what data structure and why (with fields and relations, drawn as a data model), where it fails (failure modes, invariants); plus system context, system impact, risks, plan vs. actual and a glossary of domain terms. Every item cites handles (E12) from that pack; an item citing none is shown as inferred. Rebuilding replaces the previous build on the same board.',
       inputSchema: {
         change: z.string(),
         findings: z.object({
@@ -343,9 +343,44 @@ export function createMcpServer(source: BoardStore | Services = createServices()
           requirements: z.array(z.object({ id: z.string(), text: z.string(), by: z.enum(['person', 'reviewer', 'plan']), evidence: z.array(z.string()) })).optional(),
           impact: z.array(z.object({ area: z.string(), how: z.string(), evidence: z.array(z.string()) })).optional(),
           decisions: z
-            .array(z.object({ title: z.string(), decided: z.string(), alternatives: z.array(z.string()), why: z.string(), tradeoffs: z.array(z.string()), owner: z.enum(['person', 'agent', 'reviewer', 'unclear']).optional(), serves: z.array(z.string()).optional(), area: z.string().optional(), evidence: z.array(z.string()) }))
+            .array(z.object({ title: z.string(), decided: z.string(), alternatives: z.array(z.string()), why: z.string(), tradeoffs: z.array(z.string()), owner: z.enum(['person', 'agent', 'reviewer', 'unclear']).optional(), serves: z.array(z.string()).optional(), area: z.string().optional(),
+                criteria: z.array(z.string()).optional().describe('2-5 short criteria the options differ on.'),
+                options: z
+                  .array(z.object({ name: z.string(), chosen: z.boolean().optional(), ratings: z.array(z.object({ criterion: z.string(), rating: z.enum(['good', 'ok', 'poor']), note: z.string().optional() })), evidence: z.array(z.string()) }))
+                  .optional()
+                  .describe('The decided option (chosen: true) and each alternative, rated on the criteria; drawn as a matrix.'),
+                evidence: z.array(z.string()) }))
             .optional(),
-          data_structures: z.array(z.object({ name: z.string(), shape: z.string(), read_write: z.string(), cost: z.string(), why: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
+          states: z
+            .array(
+              z.object({
+                name: z.string(),
+                states: z.array(z.string()),
+                initial: z.string().optional(),
+                final: z.array(z.string()).optional(),
+                transitions: z.array(z.object({ from: z.string(), to: z.string(), trigger: z.string(), guard: z.string().optional(), path: z.string().optional(), symbol: z.string().optional(), line: z.number().int().optional(), evidence: z.array(z.string()) })),
+                area: z.string().optional(),
+                evidence: z.array(z.string()).optional()
+              })
+            )
+            .optional()
+            .describe('0-2 lifecycles the change introduces or relies on, drawn as state diagrams; each transition names its trigger, guard, file and function. Leave out when there is none.'),
+          data_structures: z
+            .array(
+              z.object({
+                name: z.string(),
+                shape: z.string(),
+                read_write: z.string(),
+                cost: z.string(),
+                why: z.string(),
+                area: z.string().optional(),
+                fields: z.array(z.object({ name: z.string(), type: z.string(), note: z.string().optional() })).optional(),
+                relations: z.array(z.object({ to: z.string(), cardinality: z.string(), label: z.string().optional(), evidence: z.array(z.string()) })).optional(),
+                evidence: z.array(z.string())
+              })
+            )
+            .optional()
+            .describe('Fields (name, type, note: key/unique/nullable) and relations to other structures by name (cardinality 1–1, 1–n, n–n) draw the data model.'),
           boundaries: z
             .array(z.object({ actor: z.string(), can_reach: z.string(), crosses: z.string().optional(), zone: z.string().optional(), check: z.string(), gap: z.string().optional(), area: z.string().optional(), evidence: z.array(z.string()) }))
             .optional()
@@ -365,7 +400,7 @@ export function createMcpServer(source: BoardStore | Services = createServices()
           glossary: z.array(z.object({ term: z.string(), meaning: z.string(), evidence: z.array(z.string()) })).optional().describe('3-15 domain terms the change uses, spelled as they appear, each with a one-sentence meaning.'),
           failures: z.array(z.object({ mode: z.string(), user_sees: z.string(), signal: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
           invariants: z.array(z.object({ title: z.string(), relies_on: z.string(), breaks_if: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
-          risks: z.array(z.object({ title: z.string(), kind: z.enum(['risk', 'loose_end', 'follow_up']), detail: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
+          risks: z.array(z.object({ title: z.string(), kind: z.enum(['risk', 'loose_end', 'follow_up']), detail: z.string(), likelihood: z.enum(['low', 'medium', 'high']).optional(), impact: z.enum(['low', 'medium', 'high']).optional(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
           plan_vs_actual: z.array(z.object({ planned: z.string(), actual: z.string(), status: z.enum(['done', 'changed', 'dropped', 'added']), why: z.string(), evidence: z.array(z.string()) })).optional()
         })
       }

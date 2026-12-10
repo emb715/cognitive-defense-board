@@ -19,8 +19,8 @@ import { NOTE_COLORS } from '../../core/src/types.ts'
 import type { BoardView, CitationInfo } from './api.ts'
 import { Icon } from './icons.tsx'
 import { withoutStandings, bounds, boxOfNode, CLIP_PREFIX, copySelection, groupAt, itemPosition, pasteChanges, shortId, toEdges, toNodes } from './model.ts'
-import { HEAT_TITLE, IMPACT_TITLE, TIMELINE_TITLE } from '../../core/src/diagrams.ts'
-import { flowDiagrams, heatFor, impactFor, timelineFor } from './diagrams.tsx'
+import { DATA_MODEL_TITLE, HEAT_TITLE, IMPACT_TITLE, OPTIONS_TITLE, RISK_TITLE, TIMELINE_TITLE } from '../../core/src/diagrams.ts'
+import { dataModelFor, flowDiagrams, heatFor, impactFor, optionsFor, risksFor, timelineFor } from './diagrams.tsx'
 import { contextFor, threatFor } from './context-diagrams.tsx'
 import { glossaryOf } from './glossary.tsx'
 import { THREAT_TITLE } from '../../core/src/context-diagrams.ts'
@@ -29,6 +29,8 @@ import { edgeTypes } from './edges.tsx'
 import { NodeActionsContext, nodeTypes, type ItemNode, type NodeActions } from './nodes.tsx'
 import { tourStops } from './tour.ts'
 import { TourBar } from './TourBar.tsx'
+import { FilterBar } from './FilterBar.tsx'
+import { areasOf, filterMatches, foldable, isFiltering, kindsOf, loadExpanded, saveExpanded, stepMatch, type BoardFilter } from './scan.ts'
 
 export type Tool = 'select' | 'area' | 'pen'
 type Apply = (changes: Change[], options?: { undoable?: boolean; label?: string }) => Promise<{ ids: string[] } | null>
@@ -96,6 +98,9 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
   const impact = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'impact' && i.title === IMPACT_TITLE).map(i => [i.id, impactFor(items, i)])), [items])
   const strips = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'timeline' && i.title === TIMELINE_TITLE).map(i => [i.id, timelineFor(items, i)])), [items])
   const heat = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'area' && i.title === HEAT_TITLE).map(i => [i.id, heatFor(items, i)])), [items])
+  const matrices = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'decision' && i.title === OPTIONS_TITLE).map(i => [i.id, optionsFor(items, i)])), [items])
+  const riskGrids = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'risk' && i.title === RISK_TITLE).map(i => [i.id, risksFor(items, i)])), [items])
+  const models = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'data' && i.title === DATA_MODEL_TITLE).map(i => [i.id, dataModelFor(items, i)])), [items])
   const threats = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'boundary' && i.title === THREAT_TITLE).map(i => [i.id, threatFor(items, i)])), [items])
   const contexts = useMemo(() => new Map(items.flatMap(i => (contextFor(i) ? [[i.id, contextFor(i)!] as const] : []))), [items])
   const glossary = useMemo(() => glossaryOf(items), [items])
@@ -125,12 +130,65 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
   useEffect(() => {
     setEditingId(null)
     setDraft(null)
+    setFilter({})
+    setMatchAt(-1)
+    setOffer(null)
+    setExpanded(loadExpanded(localStorage, view.board.id))
     const timer = window.setTimeout(() => void flow.fitView({ padding: 0.15, maxZoom: 1, duration: 0 }), 60)
     return () => window.clearTimeout(timer)
   }, [view.board.id, flow])
 
   const commented = useMemo(() => new Set(Object.keys(comments)), [comments])
   const edges = useMemo(() => toEdges(items, nodes, selectedEdges, commented), [items, nodes, selectedEdges, commented])
+
+  // --- filters and folds ----------------------------------------------------------------------
+
+  /** Narrow the board to an area and/or a kind: matches stay lit, the rest dims. Never in test mode. */
+  const [filter, setFilter] = useState<BoardFilter>({})
+  /** The match the view was last moved to; −1 before the first Next. */
+  const [matchAt, setMatchAt] = useState(-1)
+  /** An area just picked on a diagram, offered as a filter. */
+  const [offer, setOffer] = useState<string | null>(null)
+  const areas = useMemo(() => areasOf(items), [items])
+  const kinds = useMemo(() => kindsOf(items), [items])
+  const filtering = isFiltering(filter) && !closedBook && !touring
+  const matches = useMemo(() => (filtering ? filterMatches(items, filter) : []), [filtering, items, filter])
+  const matchLit = useMemo(() => new Set(matches), [matches])
+  const at = matchAt < matches.length ? matchAt : -1
+  const changeFilter = useCallback((next: BoardFilter) => {
+    setFilter(next)
+    setMatchAt(-1)
+    setOffer(null)
+  }, [])
+  const clearFilter = useCallback(() => changeFilter({}), [changeFilter])
+  const dismissOffer = useCallback(() => setOffer(null), [])
+
+  /** Long cards show their first lines until opened; which are open is remembered per board on this device. */
+  const [expanded, setExpanded] = useState<Set<string>>(() => loadExpanded(localStorage, view.board.id))
+  const drawn = useMemo(() => new Set([...diagrams.keys(), ...heat.keys(), ...impact.keys(), ...strips.keys(), ...matrices.keys(), ...riskGrids.keys(), ...models.keys(), ...threats.keys(), ...contexts.keys()]), [diagrams, heat, impact, strips, matrices, riskGrids, models, threats, contexts])
+  const folds = useMemo(() => new Set(items.filter(i => foldable(i, drawn.has(i.id))).map(i => i.id)), [items, drawn])
+  const boardId = view.board.id
+  const updateExpanded = useCallback(
+    (change: (open: Set<string>) => Set<string>) =>
+      setExpanded(open => {
+        const next = change(open)
+        saveExpanded(localStorage, boardId, next)
+        return next
+      }),
+    [boardId]
+  )
+  const toggleFold = useCallback(
+    (id: string) =>
+      updateExpanded(open => {
+        const next = new Set(open)
+        if (!next.delete(id)) next.add(id)
+        return next
+      }),
+    [updateExpanded]
+  )
+  const allOpen = folds.size > 0 && [...folds].every(id => expanded.has(id))
+  const expandAll = useCallback(() => updateExpanded(open => new Set([...open, ...folds])), [updateExpanded, folds])
+  const collapseAll = useCallback(() => updateExpanded(() => new Set()), [updateExpanded])
 
   // --- tour -----------------------------------------------------------------------------------
 
@@ -177,19 +235,45 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
   const nextStop = useCallback(() => moveTour(1), [moveTour])
   const current = touring ? stops[stop.index] : undefined
   const lit = useMemo(() => new Set(current?.focus ?? []), [current])
+  /** What stays at full strength, and the class that marks it: the tour's stop, else a filter's matches. */
+  const spotlight = current ? { ids: lit, className: 'is-tour-focus' } : filtering ? { ids: matchLit, className: 'is-match' } : null
   const shownNodes = useMemo(
-    () => (current ? nodes.map(n => (lit.has(n.id) ? { ...n, className: 'is-tour-focus' } : n)) : nodes),
-    [current, nodes, lit]
+    () =>
+      nodes.map(n => {
+        let node = n
+        if (folds.has(n.id)) {
+          // A folded card fits its first lines; an opened one grows to its text, over its neighbours.
+          const open = expanded.has(n.id)
+          node = {
+            ...n,
+            data: { ...n.data, fold: open ? 'full' : 'short' },
+            height: undefined,
+            style: { ...n.style, minHeight: open ? n.height : undefined },
+            zIndex: open ? (n.zIndex ?? 0) + 100000 : n.zIndex
+          }
+        }
+        return spotlight?.ids.has(n.id) ? { ...node, className: spotlight.className } : node
+      }),
+    [nodes, folds, expanded, spotlight?.ids, spotlight?.className]
   )
   const shownEdges = useMemo(
     () =>
-      current
+      spotlight
         ? edges.map(e =>
-            lit.has(e.source) && lit.has(e.target) ? { ...e, className: `${e.className ?? ''} is-tour-focus`.trim() } : e.type === 'cited' ? { ...e, data: { ...e.data, dimmed: true } } : e
+            spotlight.ids.has(e.source) && spotlight.ids.has(e.target)
+              ? { ...e, className: `${e.className ?? ''} ${spotlight.className}`.trim() }
+              : e.type === 'cited'
+                ? { ...e, data: { ...e.data, dimmed: true } }
+                : e
           )
         : edges,
-    [current, edges, lit]
+    [spotlight?.ids, spotlight?.className, edges]
   )
+  const moveToMatch = (by: 1 | -1) => {
+    const next = stepMatch(at, by, matches.length)
+    setMatchAt(next)
+    if (next >= 0) showNodes([matches[next]!], 1, 0.3)
+  }
   const selectedIds = useMemo(() => nodes.filter(n => n.selected).map(n => n.id), [nodes])
   const selectedItems = selectedIds.map(id => itemMap.get(id)).filter((i): i is Item => Boolean(i))
 
@@ -304,14 +388,21 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
       heatFor: id => heat.get(id),
       impactFor: id => impact.get(id),
       timelineFor: id => strips.get(id),
+      optionsFor: id => matrices.get(id),
+      risksFor: id => riskGrids.get(id),
+      dataModelFor: id => models.get(id),
       threatFor: id => threats.get(id),
       contextFor: id => contexts.get(id),
       glossary,
       focus: id => void flow.fitView({ nodes: [{ id }], padding: 0.4, maxZoom: 1, duration: 300 }),
       comments,
-      openComments: onComments
+      openComments: onComments,
+      toggleFold,
+      offerArea: area => {
+        if (!closedBook) setOffer(area)
+      }
     }),
-    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy, diagrams, heat, impact, strips, threats, contexts, glossary, flow, comments, onComments]
+    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy, diagrams, heat, impact, strips, matrices, riskGrids, models, threats, contexts, glossary, flow, comments, onComments, toggleFold, closedBook]
   )
 
   // --- creating -------------------------------------------------------------------------------
@@ -494,7 +585,9 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
         const last = nodesRef.current.filter(n => n.selected && n.type !== 'stroke').at(-1)
         if (last) {
           event.preventDefault()
-          setEditingId(last.id)
+          // A folded card opens first; Enter again edits it.
+          if (folds.has(last.id) && !expanded.has(last.id)) toggleFold(last.id)
+          else setEditingId(last.id)
         }
       } else if (key === 'n') {
         event.preventDefault()
@@ -559,7 +652,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
   const hasNotes = selectedItems.some(i => i.kind === 'note' || i.kind === 'action')
   return (
     <NodeActionsContext.Provider value={actions}>
-      <div className={`canvas${closedBook ? ' closed-book' : ''}`} data-tool={tool} data-touring={current ? '' : undefined} ref={wrapper} onDoubleClick={onDoubleClick}>
+      <div className={`canvas${closedBook ? ' closed-book' : ''}`} data-tool={tool} data-touring={current ? '' : undefined} data-filtering={filtering ? '' : undefined} ref={wrapper} onDoubleClick={onDoubleClick}>
         <ReactFlow
           nodes={shownNodes}
           edges={shownEdges}
@@ -616,6 +709,23 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
 
         {current && (
           <TourBar title={current.title} index={stop.index} count={stops.length} onPrevious={previousStop} onNext={nextStop} onExit={onTourEnd} />
+        )}
+
+        {!current && !closedBook && (areas.length > 0 || kinds.length > 0 || folds.size > 0) && (
+          <FilterBar
+            areas={areas}
+            kinds={kinds}
+            filter={filter}
+            onChange={changeFilter}
+            count={matches.length}
+            at={at}
+            onPrevious={() => moveToMatch(-1)}
+            onNext={() => moveToMatch(1)}
+            onClear={clearFilter}
+            offer={offer}
+            onDismissOffer={dismissOffer}
+            folds={folds.size > 0 ? { open: allOpen, onExpandAll: expandAll, onCollapseAll: collapseAll } : undefined}
+          />
         )}
 
         {!current && <div className="bar" data-floating role="toolbar" aria-label="Board tools">

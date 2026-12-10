@@ -1,14 +1,15 @@
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from '@xyflow/react'
 import { createContext, useContext, useEffect, useRef, type KeyboardEvent } from 'react'
 import type { CardRole, Item } from '../../core/src/types.ts'
-import type { FlowInput } from '../../core/src/diagrams.ts'
+import type { EntityInput, FlowInput } from '../../core/src/diagrams.ts'
 import type { CitationInfo } from './api.ts'
 import { previewProps } from './cite-preview.tsx'
 import type { ContextInput, ThreatInput } from '../../core/src/context-diagrams.ts'
 import { parseGlossary, type Term } from '../../core/src/glossary.ts'
 import { ContextDiagram, ThreatModel } from './context-diagrams.tsx'
 import { Glossed, GlossaryList } from './glossary.tsx'
-import { DiffView, FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, TimelineStrip, type Episode, type HeatTile, type impactFor } from './diagrams.tsx'
+import { shortText } from './scan.ts'
+import { DataModel, DiffView, FlowDiagram, HeatMap, ImpactGraph, OptionsMatrices, RiskMatrix, SequenceDiagram, StateDiagram, TimelineStrip, type ComparedDecision, type Episode, type HeatTile, type PlacedRisk, type impactFor } from './diagrams.tsx'
 
 /** What a node can ask the board to do. Provided once by the canvas. */
 export type NodeActions = {
@@ -31,6 +32,12 @@ export type NodeActions = {
   impactFor: (id: string) => ReturnType<typeof impactFor> | undefined
   /** The days a timeline strip card draws, if it is one. */
   timelineFor: (id: string) => Episode[] | undefined
+  /** The decisions a Decisions matrix card draws, if it is one. */
+  optionsFor: (id: string) => ComparedDecision[] | undefined
+  /** The risks a risk-matrix card places, if it is one. */
+  risksFor: (id: string) => PlacedRisk[] | undefined
+  /** The data structures a "Data model" card draws, if it is one. */
+  dataModelFor: (id: string) => EntityInput[] | undefined
   /** The inputs a threat model card draws from the boundary cards beside it, if it is one. */
   threatFor: (id: string) => ThreatInput[] | undefined
   /** The system a system context card draws, if it is one. */
@@ -43,6 +50,10 @@ export type NodeActions = {
   comments: Record<string, number>
   /** Open an item's comment threads in the side panel. */
   openComments: (id: string) => void
+  /** Open a long card to its full text, or fold it back to its first lines. */
+  toggleFold: (id: string) => void
+  /** An area picked on a diagram (a heat-map tile, a dependency box): offered as a filter. */
+  offerArea: (area: string) => void
 }
 export const NodeActionsContext = createContext<NodeActions | null>(null)
 const useActions = () => {
@@ -51,7 +62,8 @@ const useActions = () => {
   return actions
 }
 
-export type ItemNode = Node<{ item: Item }, string>
+/** `fold` marks a long card: shown short, or opened to its full text. Absent, the card shows as it is. */
+export type ItemNode = Node<{ item: Item; fold?: 'short' | 'full' }, string>
 
 /** How many comments an item has, opening its threads; on a selected item without any, a way to start one. */
 export function CommentBadge({ id, selected }: { id: string; selected?: boolean }) {
@@ -233,24 +245,27 @@ export function FrameNode({ id, data, selected }: NodeProps<ItemNode>) {
 }
 
 const ROLE_LABEL: Partial<Record<CardRole, string>> = {
-  overview: 'How it works', sequence: 'Sequence', requirement: 'Asked for', impact: 'Impact', data: 'Data structure', boundary: 'Trust boundary', failure: 'Failure mode',
+  overview: 'How it works', sequence: 'Sequence', lifecycle: 'Lifecycle', requirement: 'Asked for', impact: 'Impact', data: 'Data structure', boundary: 'Trust boundary', failure: 'Failure mode',
   area: 'Area', decision: 'Decision', invariant: 'Invariant', risk: 'Risk', loose_end: 'Loose end', follow_up: 'Follow-up',
   plan: 'Plan vs. actual', timeline: 'Timeline', summary: 'Summary', study: 'Study', answer: 'Answer', brief: 'Brief', diff: 'Before/after',
   context: 'System context', glossary: 'Glossary'
 }
 /** Findings must show their evidence; a finding with none says so. Delivered results cite inside their text. */
-const CITED_ROLES = new Set<CardRole>(['diff', 'overview', 'sequence', 'requirement', 'impact', 'data', 'boundary', 'failure', 'area', 'decision', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'summary', 'study', 'context', 'glossary'])
+const CITED_ROLES = new Set<CardRole>(['diff', 'overview', 'sequence', 'lifecycle', 'requirement', 'impact', 'data', 'boundary', 'failure', 'area', 'decision', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'summary', 'study', 'context', 'glossary'])
 const STATUS_LABEL = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" } as const
 
 export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
-  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, heatFor, impactFor, timelineFor, threatFor, contextFor, glossary, focus } = useActions()
+  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, heatFor, impactFor, timelineFor, optionsFor, risksFor, dataModelFor, threatFor, contextFor, glossary, focus, toggleFold, offerArea } = useActions()
   const item = data.item
   if (item.kind !== 'card') return null
+  const fold = editingId === id ? undefined : data.fold
+  const toggle = () => toggleFold(id)
   const cited = (item.evidence ?? []).map(e => citations[e]).filter((c): c is CitationInfo => Boolean(c))
   const showCites = cited.length > 0 || (item.role !== undefined && CITED_ROLES.has(item.role))
   return (
     <>
-      <Resizer id={id} selected={selected} item={item} min={{ w: 200, h: 120 }} />
+      {/* A folded card fits its first lines, so only an unfolded one has a height to resize. */}
+      {fold !== 'short' && <Resizer id={id} selected={selected} item={item} min={{ w: 200, h: 120 }} />}
       <div className="card" data-status={item.status} data-role={item.role}>
         <div className="card-head">
           <span className="card-title" title={item.title}>{item.title}</span>
@@ -289,14 +304,34 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
             <TimelineStrip episodes={timelineFor(id)!} go={focus} />
             <p className="figure-text">{item.body}</p>
           </div>
+        ) : optionsFor(id) ? (
+          <div className="card-body card-figure nowheel">
+            <OptionsMatrices decisions={optionsFor(id)!} go={focus} />
+            <p className="figure-text">{item.body}</p>
+          </div>
+        ) : risksFor(id) ? (
+          <div className="card-body card-figure nowheel">
+            <RiskMatrix risks={risksFor(id)!} go={focus} />
+            <p className="figure-text">{item.body}</p>
+          </div>
         ) : impactFor(id) ? (
           <div className="card-body card-figure nowheel">
-            <ImpactGraph {...impactFor(id)!} go={focus} />
+            <ImpactGraph {...impactFor(id)!} go={focus} offer={offerArea} />
             <p className="figure-text">{item.body}</p>
+          </div>
+        ) : dataModelFor(id) ? (
+          <div className="card-body card-figure nowheel">
+            <DataModel entities={dataModelFor(id)!} go={focus} />
+            <p className="figure-text">{item.body}</p>
+          </div>
+        ) : item.role === 'lifecycle' ? (
+          // A lifecycle is drawn as a state diagram; its text is what the drawing is read from.
+          <div className="card-body card-figure nowheel">
+            <StateDiagram body={item.body} evidence={item.evidence ?? []} citations={citations} open={openCitation} />
           </div>
         ) : heatFor(id) ? (
           <div className="card-body card-figure nowheel">
-            <HeatMap tiles={heatFor(id)!} go={focus} />
+            <HeatMap tiles={heatFor(id)!} go={focus} offer={offerArea} />
             <p className="figure-text">{item.body}</p>
           </div>
         ) : item.role === 'sequence' || diagramFor(id) ? (
@@ -311,10 +346,31 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
               <Glossed text={item.role === 'sequence' ? item.body.split('\n').filter(l => l.startsWith('Starts when: ')).join('\n') : item.body} terms={glossary} />
             </p>
           </div>
+        ) : fold === 'short' ? (
+          // Folded: the first lines only; a click on them, or the button, opens the card.
+          <div className="card-body" onClick={toggle}>
+            <div className="card-short">
+              <Glossed text={shortText(item.body)} terms={glossary} />
+            </div>
+          </div>
         ) : (
           <div className="card-body nowheel">
             <Glossed text={item.body} terms={glossary} />
           </div>
+        )}
+        {fold && (
+          <button
+            className="card-fold nodrag"
+            aria-expanded={fold === 'full'}
+            onClick={event => {
+              event.stopPropagation()
+              toggle()
+            }}
+            // Enter and Space press this button; the canvas must not also start editing the card.
+            onKeyDown={event => (event.key === 'Enter' || event.key === ' ') && event.stopPropagation()}
+          >
+            {fold === 'short' ? 'more' : 'less'}
+          </button>
         )}
         {showCites && (
           <div className="cite-set nodrag">

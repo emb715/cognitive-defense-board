@@ -5,7 +5,7 @@ import type { EvidenceRecord } from '../evidence/types.ts'
 import type { Board, CardItem, DefenseStatus, Item } from '../types.ts'
 import { allRecords } from '../whathappened/build.ts'
 import { changeMap, episodes, type Episode } from '../whathappened/analyze.ts'
-import { IMPACT_TITLE, parseSequence } from '../diagrams.ts'
+import { DATA_MODEL_TITLE, IMPACT_TITLE, OPTIONS_TITLE, RISK_TITLE, parseDataModel, parseLifecycle, parseSequence, type EntityInput, type LifecycleInput } from '../diagrams.ts'
 import { THREAT_TITLE, parseContext, threatOf, type ContextInput, type ThreatInput } from '../context-diagrams.ts'
 import { parseGlossary, type Term } from '../glossary.ts'
 import { diffsOf, type FileDiff } from './diffs.ts'
@@ -28,6 +28,8 @@ export type AnswerItem = {
   fields: Fields
   body: string
   status?: DefenseStatus
+  /** The card's role (a risk, a loose end, a follow-up...). */
+  role?: string
   /** Whose reason a decision rests on, read from the card. */
   owner?: 'person' | 'reviewer' | 'agent' | 'unclear'
   evidence: Cited[]
@@ -37,6 +39,7 @@ export type AnswerItem = {
 export type AnswerSection = QuestionStanding & { names: string; redFlag: string; items: AnswerItem[] }
 export type SequenceStep = { n: number; from: string; to: string; label: string; path?: string; line?: number; code?: Cited }
 export type SequenceView = { title: string; trigger: string; steps: SequenceStep[]; evidence: Cited[]; question?: string; latest?: AnswerItem['latest'] }
+export type LifecycleView = Omit<LifecycleInput, 'transitions'> & { title: string; transitions: Array<LifecycleInput['transitions'][number] & { code?: Cited }>; evidence: Cited[]; question?: string; latest?: AnswerItem['latest'] }
 export type RequirementView = { id: string; by: string; text: string; evidence: Cited[]; decisions: string[] }
 export type Diagram = { parts: Array<{ id: string; name: string; does: string }>; flows: Array<{ from: string; to: string; label: string; evidence: Cited[] }>; summary: string; evidence: Cited[] }
 
@@ -59,6 +62,10 @@ export type AnswerKey = {
   threat?: ThreatView | null
   glossary?: GlossaryView | null
   sequences: SequenceView[]
+  /** State diagrams, read back from the lifecycle cards. */
+  lifecycles: LifecycleView[]
+  /** The data model, when the data structure cards list fields or relations. */
+  dataModel: EntityInput[] | null
   requirements: RequirementView[]
   /** Decisions that serve nothing that was asked for: the agent's own initiative. */
   unasked: string[]
@@ -147,7 +154,8 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
     return own.sort((a, b) => b.at - a.at)[0]
   }
 
-  const cards = board.items.filter((i): i is Item & CardItem => i.kind === 'card')
+  // Diagram lead cards (the options matrix, the risk matrix) are drawn from the others, not answers themselves.
+  const cards = board.items.filter((i): i is Item & CardItem => i.kind === 'card' && !(i.role === 'decision' && i.title === OPTIONS_TITLE) && !(i.role === 'risk' && i.title === RISK_TITLE))
   const item = (c: Item & CardItem, kind?: QuestionKind): AnswerItem => {
     const q = kind ? questionFor(c, kind) : undefined
     const ev = citeAll(c.evidence)
@@ -159,6 +167,7 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
       fields: fieldsOf(c.body),
       body: c.body,
       status: c.status,
+      role: c.role,
       owner: c.role === 'decision' ? ownerOf(c.body) : undefined,
       evidence: ev,
       inferred: ev.length === 0,
@@ -182,8 +191,8 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
   const standings = defense.questionStandings(change.id, board)
   const five: AnswerSection[] = FIVE.map(kind => {
     const standing = standings.find(s => s.kind === kind)!
-    // The threat model leads the boundaries; it is drawn from them, not one of them.
-    const own = cards.filter(c => c.role && KIND_OF_ROLE[c.role] === kind && !(c.role === 'boundary' && c.title === THREAT_TITLE))
+    // Lead cards (the threat model, the data model) are drawn from the others, not one of them.
+    const own = cards.filter(c => c.role && KIND_OF_ROLE[c.role] === kind && !(c.role === 'data' && c.title === DATA_MODEL_TITLE) && !(c.role === 'boundary' && c.title === THREAT_TITLE))
     // How it works is one answer: the whole diagram.
     const items = kind === 'how_it_works' ? (lead ?? own[0] ? [item((lead ?? own[0])!, 'how_it_works')] : []) : own.map(c => item(c, c.role === 'invariant' ? 'what_breaks' : kind))
     return { ...standing, names: RUBRIC[kind].names, redFlag: RUBRIC[kind].redFlag, items }
@@ -200,6 +209,29 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
       const q = questionFor(c, 'data_flow')
       return { title: c.title, trigger, steps, evidence: ev.filter(e => e.kind !== 'code'), question: q?.prompt, latest: latestFor(c) }
     })
+
+  // Lifecycles: transitions read back from the card, each matched to its code anchor.
+  const lifecycles: LifecycleView[] = cards
+    .filter(c => c.role === 'lifecycle')
+    .map(c => {
+      const ev = citeAll(c.evidence)
+      const parsed = parseLifecycle(c.body)
+      const transitions = parsed.transitions.map(t => ({ ...t, code: t.path && t.line ? ev.find(e => e.kind === 'code' && e.id.endsWith(`:${t.path}:${t.line}`)) : undefined }))
+      const q = questionFor(c, 'data_flow')
+      return { ...parsed, title: c.title, transitions, evidence: ev.filter(e => e.kind !== 'code'), question: q?.prompt, latest: latestFor(c) }
+    })
+
+  // The data model: every data structure card as an entity, relations matched to cards by name.
+  const dataCards = cards.filter(c => c.role === 'data' && c.title !== DATA_MODEL_TITLE)
+  const entities: EntityInput[] = dataCards.map(c => {
+    const m = parseDataModel(c.body)
+    const relations = m.relations.flatMap(r => {
+      const to = dataCards.find(o => o.title.toLowerCase() === r.to.toLowerCase())
+      return to ? [{ ...r, to: to.id }] : []
+    })
+    return { id: c.id, name: c.title, fields: m.fields, relations, note: fieldsOf(c.body).Shape }
+  })
+  const dataModel = entities.some(e => e.fields.length || e.relations.length) ? entities : null
 
   const decisionCards = cards.filter(c => c.role === 'decision')
   const requirements: RequirementView[] = cards
@@ -231,6 +263,8 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
     threat: inputs.length ? { inputs, evidence: citeAll([...new Set(boundaries.flatMap(b => b.evidence ?? []))]) } : null,
     glossary: terms.length ? { terms, evidence: citeAll(glossaryCard!.evidence) } : null,
     sequences,
+    lifecycles,
+    dataModel,
     requirements,
     unasked,
     five,

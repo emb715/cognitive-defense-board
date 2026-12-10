@@ -1,4 +1,6 @@
-import { HEAT_SHAPE, HEAT_TITLE, LANES, areaStats, episodeStats, impactStats, layoutFlow, layoutImpact, layoutTimeline, layoutSequence, layoutTreemap, parseSequence, type FlowInput } from '../../core/src/diagrams.ts'
+import {
+  areaStats, DATA_MODEL_TITLE, episodeStats, HEAT_SHAPE, HEAT_TITLE, impactStats, LANES, layoutEntities, layoutFlow, layoutImpact, layoutOptions, layoutRiskMatrix, layoutSequence, layoutStates, layoutTimeline, layoutTreemap, parseDataModel, parseLifecycle, parseOptions, parseSequence, riskLevels, type EntityInput, type FlowInput, type Level, type OptionsMatrix, type RiskKind
+} from '../../core/src/diagrams.ts'
 import { splitHunks } from '../../core/src/defense/diffs.ts'
 import type { KeyboardEvent } from 'react'
 import type { Item } from '../../core/src/types.ts'
@@ -118,6 +120,132 @@ export function SequenceDiagram({ body, evidence, citations, open }: { body: str
   )
 }
 
+/** A lifecycle card as a state diagram. A transition anchored to code previews it on hover or focus, and opens that line when clicked. */
+export function StateDiagram({ body, evidence, citations, open }: { body: string; evidence: string[]; citations: Record<string, CitationInfo>; open: (c: CitationInfo) => void }) {
+  const parsed = parseLifecycle(body)
+  if (!parsed.transitions.length) return null
+  const l = layoutStates(parsed)
+  const { w: W, h: H } = l.box
+  const codeFor = (path?: string, line?: number) => {
+    if (!path || !line) return undefined
+    const id = evidence.find(e => e.startsWith('code:') && e.endsWith(`:${path}:${line}`))
+    return id ? citations[id] : undefined
+  }
+  return (
+    <svg className="states" viewBox={`0 0 ${l.width} ${l.height}`} role="img" aria-label={`${parsed.states.length} states and ${parsed.transitions.length} transitions`}>
+      <defs>
+        <marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0L10 5L0 10z" className="arrowhead" />
+        </marker>
+      </defs>
+      {l.start && (
+        <g className="start">
+          <title>Starts here</title>
+          <circle cx={l.start.x} cy={l.start.y} r={7} />
+          <path d={l.start.path} markerEnd="url(#state-arrow)" />
+        </g>
+      )}
+      {l.edges.map(e => (
+        <path key={`p${e.n}`} className="transition-line" d={e.d} markerEnd="url(#state-arrow)" />
+      ))}
+      {l.nodes.map(n => (
+        <g key={n.name} className="state" data-final={n.final || undefined}>
+          <title>{`${n.name}${n.initial ? ' (starts here)' : ''}${n.final ? ' (ends here)' : ''}`}</title>
+          <rect x={n.x} y={n.y} width={W} height={H} rx={H / 2} />
+          {n.final && <rect className="inner" x={n.x + 4} y={n.y + 4} width={W - 8} height={H - 8} rx={H / 2 - 4} />}
+          <text x={n.x + W / 2} y={n.y + H / 2 + 4} textAnchor="middle">{n.label}</text>
+        </g>
+      ))}
+      {/* Labels last, so they sit on top of the lines. */}
+      {l.edges.map(e => {
+        const code = codeFor(e.path, e.line)
+        const what = `${e.from} → ${e.to}: ${e.trigger}${e.guard ? ` [if ${e.guard}]` : ''}`
+        const where = e.path ? ` (${e.path}${e.line ? `:${e.line}` : ', line not found'})` : ''
+        return (
+          <g
+            key={`l${e.n}`}
+            className="transition"
+            data-kind={e.kind}
+            {...(code
+              ? {
+                  'data-anchored': true,
+                  role: 'button',
+                  tabIndex: 0,
+                  'aria-label': `${what}${where}`,
+                  ...previewProps(code),
+                  onClick: () => open(code),
+                  onKeyDown: (ev: KeyboardEvent<SVGGElement>) => (ev.key === 'Enter' || ev.key === ' ') && (ev.preventDefault(), open(code))
+                }
+              : {})}
+          >
+            {!code && <title>{`${what}${where}`}</title>}
+            <text x={e.label.x} y={e.label.y} textAnchor="middle">{e.text}</text>
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+/** For the data structures section's "Data model" card: the data cards beside it, with relations matched to cards by name. */
+export function dataModelFor(items: Item[], lead: Item): EntityInput[] {
+  if (lead.kind !== 'card') return []
+  const cards = items.filter((i): i is Extract<Item, { kind: 'card' }> => i.kind === 'card' && i.role === 'data' && i.id !== lead.id && i.group === lead.group && i.title !== DATA_MODEL_TITLE)
+  return cards.map(c => {
+    const m = parseDataModel(c.body)
+    const shape = /^Shape: (.*)$/m.exec(c.body)?.[1]
+    return {
+      id: c.id,
+      name: c.title,
+      fields: m.fields,
+      note: shape,
+      relations: m.relations.flatMap(r => {
+        const to = cards.find(o => o.title.toLowerCase() === r.to.toLowerCase())
+        return to ? [{ ...r, to: to.id }] : []
+      })
+    }
+  })
+}
+
+/** Data structures as boxes listing their fields, relations as lines with how many on each end. A box goes to its card. */
+export function DataModel({ entities, go }: { entities: EntityInput[]; go: (id: string) => void }) {
+  const l = layoutEntities(entities)
+  return (
+    <svg className="data-model" viewBox={`0 0 ${l.width} ${l.height}`} role="img" aria-label={`Data model: ${entities.length} structures and ${l.edges.length} relations`}>
+      {l.edges.map((r, i) => (
+        <g key={i} className="relation">
+          <title>{`${entities.find(e => e.id === r.from)?.name} → ${entities.find(e => e.id === r.to)?.name}`}</title>
+          <path d={r.path} />
+          {r.ends.map((x, j) => (
+            <text key={j} className="cardinality" x={x.x} y={x.y} textAnchor={x.anchor}>{x.text}</text>
+          ))}
+          {r.label && <text className="relation-label" x={r.label.x} y={r.label.y} textAnchor="middle">{r.label.text}</text>}
+        </g>
+      ))}
+      {l.entities.map(e => {
+        const full = entities.find(x => x.id === e.id)!
+        return (
+          <g key={e.id} className="entity" onClick={() => go(e.id)}>
+            <title>{`${full.name}${full.fields.length ? `\n${full.fields.map(f => `${f.name}: ${f.type}${f.note ? ` (${f.note})` : ''}`).join('\n')}` : ''}\nClick to go to its card`}</title>
+            <rect x={e.x} y={e.y} width={e.w} height={e.h} rx={8} />
+            <line x1={e.x} y1={e.y + 32} x2={e.x + e.w} y2={e.y + 32} />
+            <text className="entity-name" x={e.x + 12} y={e.y + 21}>{e.name}</text>
+            {e.rows.map((f, i) => (
+              <text key={i} className="field" x={e.x + 12} y={e.y + 50 + i * 20}>
+                {f.name}
+                <tspan className="field-type">{` ${f.type}`}</tspan>
+                {f.note && <tspan className="field-note">{` ${f.note}`}</tspan>}
+              </text>
+            ))}
+            {e.more > 0 && <text className="field-note" x={e.x + 12} y={e.y + 50 + e.rows.length * 20}>{`… ${e.more} more`}</text>}
+            {!e.rows.length && e.note && <text className="field-note" x={e.x + 12} y={e.y + 50}>{e.note}</text>}
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
 export type HeatTile = { id: string; name: string; files: number; additions: number; deletions: number; status?: string }
 
 /** For the change map's heat-map card: the area cards in its section, with their numbers and standing. */
@@ -133,7 +261,7 @@ export function heatFor(items: Item[], lead: Item): HeatTile[] {
 const STANDING: Record<string, string> = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" }
 
 /** One tile per area, sized by lines changed and coloured by how it was defended. A tile takes you to its card. */
-export function HeatMap({ tiles, go }: { tiles: HeatTile[]; go: (id: string) => void }) {
+export function HeatMap({ tiles, go, offer }: { tiles: HeatTile[]; go: (id: string) => void; offer?: (area: string) => void }) {
   const { w: W, h: H } = HEAT_SHAPE
   const laid = layoutTreemap(tiles.map(t => ({ id: t.id, value: t.additions + t.deletions })), W, H)
   return (
@@ -142,8 +270,8 @@ export function HeatMap({ tiles, go }: { tiles: HeatTile[]; go: (id: string) => 
         const t = tiles.find(x => x.id === r.id)!
         const roomy = r.w > 90 && r.h > 44
         return (
-          <g key={r.id} className="tile" data-status={t.status ?? 'unasked'} onClick={() => go(r.id)}>
-            <title>{`${t.name}\n${t.files} file${t.files === 1 ? '' : 's'}, +${t.additions} −${t.deletions}\n${t.status ? STANDING[t.status] : 'Not asked yet'}\nClick to go to its card`}</title>
+          <g key={r.id} className="tile" data-status={t.status ?? 'unasked'} onClick={() => { go(r.id); offer?.(t.name) }}>
+            <title>{`${t.name}\n${t.files} file${t.files === 1 ? '' : 's'}, +${t.additions} −${t.deletions}\n${t.status ? STANDING[t.status] : 'Not asked yet'}\nClick to go to its card${offer ? ', and to offer it as a filter' : ''}`}</title>
             <rect x={r.x + 2} y={r.y + 2} width={Math.max(0, r.w - 4)} height={Math.max(0, r.h - 4)} rx={6} />
             {roomy && (
               <>
@@ -174,7 +302,7 @@ export function impactFor(items: Item[], lead: Item): { cards: ImpactCard[]; are
 }
 
 /** Outside areas that depend on the change, joined to the changed areas they use. Each box goes to its card. */
-export function ImpactGraph({ cards, areaCard, go }: { cards: ImpactCard[]; areaCard: Record<string, string>; go: (id: string) => void }) {
+export function ImpactGraph({ cards, areaCard, go, offer }: { cards: ImpactCard[]; areaCard: Record<string, string>; go: (id: string) => void; offer?: (area: string) => void }) {
   const l = layoutImpact(cards)
   const { w, h } = l.box
   return (
@@ -190,7 +318,7 @@ export function ImpactGraph({ cards, areaCard, go }: { cards: ImpactCard[]; area
         </path>
       ))}
       {l.outside.map(o => (
-        <g key={o.id} className="dep" onClick={() => go(o.id)}>
+        <g key={o.id} className="dep" onClick={() => { go(o.id); offer?.(o.name) }}>
           <title>{`${o.name}: ${o.places} place${o.places === 1 ? '' : 's'} depend on the change${o.imports ? `, ${o.imports} by import` : ', found by name only'}\nClick to go to its card`}</title>
           <rect x={o.x} y={o.y} width={w} height={h} rx={8} data-by-name={o.imports ? undefined : true} />
           <text x={o.x + 12} y={o.y + 22} className="node-name">{o.name.length > 28 ? `…${o.name.slice(-27)}` : o.name}</text>
@@ -200,7 +328,7 @@ export function ImpactGraph({ cards, areaCard, go }: { cards: ImpactCard[]; area
       {l.inside.map(i => {
         const card = areaCard[i.name]
         return (
-          <g key={i.name} className="changed" data-linked={card ? true : undefined} onClick={card ? () => go(card) : undefined}>
+          <g key={i.name} className="changed" data-linked={card ? true : undefined} onClick={() => { if (card) go(card); offer?.(i.name) }}>
             <title>{`${i.name}: changed here; ${i.n} place${i.n === 1 ? '' : 's'} outside use it${card ? '\nClick to go to its card' : ''}`}</title>
             <rect x={i.x} y={i.y} width={w} height={h} rx={8} />
             <text x={i.x + 12} y={i.y + 22} className="node-name">{i.name.length > 28 ? `…${i.name.slice(-27)}` : i.name}</text>
@@ -246,6 +374,111 @@ export function TimelineStrip({ episodes, go }: { episodes: Episode[]; go: (id: 
             </g>
           ))}
         </g>
+      ))}
+    </svg>
+  )
+}
+
+export type ComparedDecision = { id: string; title: string; matrix: OptionsMatrix; redFlag: boolean }
+
+/** For the Decisions section's matrix card: the decision cards in its section that carry a matrix, in board order. */
+export function optionsFor(items: Item[], lead: Item): ComparedDecision[] {
+  if (lead.kind !== 'card') return []
+  return items
+    .filter((i): i is Extract<Item, { kind: 'card' }> => i.kind === 'card' && i.role === 'decision' && i.id !== lead.id && i.group === lead.group)
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .flatMap(c => {
+      const matrix = parseOptions(c.body)
+      return matrix ? [{ id: c.id, title: c.title, matrix, redFlag: /Red flag: the agent picked it/.test(c.body) }] : []
+    })
+}
+
+const RATING_MARK = { good: '●', ok: '◐', poor: '○' } as const
+
+/** One matrix per decision: options across (the chosen one outlined), criteria down. A decision's title goes to its card. */
+export function OptionsMatrices({ decisions, go }: { decisions: ComparedDecision[]; go: (id: string) => void }) {
+  const l = layoutOptions(decisions)
+  return (
+    <svg className="options" viewBox={`0 0 ${l.width} ${l.height}`} role="img" aria-label={`${decisions.length} decision${decisions.length === 1 ? '' : 's'} compared option by option`}>
+      {l.blocks.map(b => (
+        <g key={b.id} className="decision-matrix">
+          <g className="decision-title" role="button" tabIndex={0} aria-label={`${b.title}: go to its card`} onClick={() => go(b.id)} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go(b.id))}>
+            <title>{`${decisions.find(d => d.id === b.id)?.title}\nClick to go to its card`}</title>
+            <rect className="hit" x={14} y={b.y} width={l.width - 28} height={24} rx={6} />
+            <text x={20} y={b.y + 17}>{b.title}</text>
+            {b.redFlag && (
+              <text x={l.width - 20} y={b.y + 17} textAnchor="end" className="red-flag">⚑ the agent picked it</text>
+            )}
+          </g>
+          {b.rows.map((r, i) => (
+            <g key={r.criterion} className="criterion">
+              <rect className="row-band" data-odd={i % 2 ? true : undefined} x={20} y={r.y} width={l.width - 40} height={r.h} />
+              {r.label.map((line, k) => (
+                <text key={k} x={28} y={r.y + (r.label.length > 1 ? 15 : 23) + k * 14} className="criterion-name">{line}</text>
+              ))}
+              {r.cells.map(c => (
+                <g key={c.option} className="cell" data-rating={c.rating ?? 'none'}>
+                  <title>{`${c.option} on ${r.criterion}: ${c.rating ?? 'not assessed'}${c.note ? `, ${c.note}` : ''}`}</title>
+                  <text x={c.x + 10} y={r.y + 23}>{c.rating ? `${RATING_MARK[c.rating]} ${c.text}` : c.text}</text>
+                </g>
+              ))}
+            </g>
+          ))}
+          {b.header.map(h => (
+            <g key={h.name} className="option" data-chosen={h.chosen ? true : undefined} data-inferred={h.inferred ? true : undefined}>
+              <title>{`${h.name}${h.chosen ? ' (chosen)' : ''}${h.inferred ? '\nNo evidence backs this option: inferred' : ''}`}</title>
+              {h.lines.map((line, k) => (
+                <text key={k} x={h.x + 10} y={h.y + (h.lines.length > 1 ? 17 : 26) + k * 15}>{line}</text>
+              ))}
+            </g>
+          ))}
+          {b.chosen && <rect className="chosen" x={b.chosen.x + 2} y={b.chosen.y + 2} width={b.chosen.w - 4} height={b.chosen.h - 4} rx={8} />}
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+export type PlacedRisk = { id: string; title: string; kind: RiskKind; likelihood?: Level; impact?: Level }
+const KIND_PREFIX = /^(Risk|Loose end|Follow-up): /
+
+/** For the risks section's grid card: the risk, loose-end and follow-up cards in its section, in board order. */
+export function risksFor(items: Item[], lead: Item): PlacedRisk[] {
+  if (lead.kind !== 'card') return []
+  return items
+    .filter((i): i is Extract<Item, { kind: 'card' }> => i.kind === 'card' && (i.role === 'risk' || i.role === 'loose_end' || i.role === 'follow_up') && i.id !== lead.id && i.group === lead.group)
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map(c => ({ id: c.id, title: c.title.replace(KIND_PREFIX, ''), kind: c.role as RiskKind, ...riskLevels(c.body) }))
+}
+
+const KIND_NAME = { risk: 'Risk', loose_end: 'Loose end', follow_up: 'Follow-up' } as const
+
+/** Likelihood across, impact up; each risk a numbered dot with its name. A dot goes to its card. */
+export function RiskMatrix({ risks, go }: { risks: PlacedRisk[]; go: (id: string) => void }) {
+  const l = layoutRiskMatrix(risks)
+  return (
+    <svg className="risk-grid" viewBox={`0 0 ${l.width} ${l.height}`} role="img" aria-label={`${l.dots.length} of ${risks.length} risks placed by likelihood and impact`}>
+      {l.cells.map(c => (
+        <rect key={`${c.likelihood}/${c.impact}`} className="zone" data-heat={c.heat} x={c.x + 2} y={c.y + 2} width={c.w - 4} height={c.h - 4} rx={8} />
+      ))}
+      {l.xTicks.map(t => (
+        <text key={`x${t.label}`} x={t.x} y={t.y} textAnchor="middle" className="tick">{t.label}</text>
+      ))}
+      {l.yTicks.map(t => (
+        <text key={`y${t.label}`} x={t.x} y={t.y} textAnchor="end" className="tick">{t.label}</text>
+      ))}
+      <text x={l.xTitle.x} y={l.xTitle.y} textAnchor="middle" className="axis">Likelihood →</text>
+      <text x={l.yTitle.x} y={l.yTitle.y} className="axis">↑ Impact</text>
+      {l.dots.map(d => (
+        <g key={d.id} className="risk-dot" data-kind={d.kind} role="button" tabIndex={0} aria-label={`${d.n}. ${KIND_NAME[d.kind]}: ${d.title}`} onClick={() => go(d.id)} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go(d.id))}>
+          <title>{`${d.n}. ${KIND_NAME[d.kind]}: ${d.title}\nClick to go to its card`}</title>
+          {d.kind === 'follow_up' ? <rect x={d.x - 9} y={d.y - 9} width={18} height={18} rx={3} /> : <circle cx={d.x} cy={d.y} r={9} />}
+          <text x={d.x} y={d.y + 4} textAnchor="middle" className="dot-n">{d.n}</text>
+          <text x={d.x + 16} y={d.y + 4} className="dot-label">{d.label}</text>
+        </g>
+      ))}
+      {l.more.map(m => (
+        <text key={`${m.x}/${m.y}`} x={m.x} y={m.y} className="more">{m.text}</text>
       ))}
     </svg>
   )

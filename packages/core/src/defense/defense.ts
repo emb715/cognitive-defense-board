@@ -1,4 +1,4 @@
-import { HEAT_TITLE } from '../diagrams.ts'
+import { DATA_MODEL_TITLE, HEAT_TITLE, OPTIONS_TITLE, RISK_TITLE } from '../diagrams.ts'
 import { THREAT_TITLE } from '../context-diagrams.ts'
 import type { DatabaseSync } from 'node:sqlite'
 import { cite, githubRepoFrom } from '../evidence/provenance.ts'
@@ -109,6 +109,8 @@ export function makeQuestions(board: Board, count = 6): Question[] {
   }
 
   for (const card of all_cards) {
+    // The matrices are drawn from the decision and risk cards; asking about them would ask twice.
+    if ((card.role === 'decision' && card.title === OPTIONS_TITLE) || (card.role === 'risk' && card.title === RISK_TITLE)) continue
     const area = card.area || (card.role === 'area' ? card.title : 'the change')
     const where = area === 'the change' ? 'the change' : area
     if (card.role === 'decision') {
@@ -126,7 +128,9 @@ export function makeQuestions(board: Board, count = 6): Question[] {
     } else if (card.role === 'boundary' && card.title !== THREAT_TITLE) {
       const actor = card.title.replace(/^If\s+/i, '').replace(/\s+is hostile$/i, '')
       all.push({ ...base(card, area), id: `q:${card.id}:hostile`, kind: 'hostile', prompt: `What if ${actor} is hostile? Where is the trust boundary, what can they reach, and what check stops them?` })
-    } else if (card.role === 'data') {
+    } else if (card.role === 'lifecycle') {
+      all.push({ ...base(card, card.area || 'the whole change'), id: `q:${card.id}:data_flow`, kind: 'data_flow', prompt: `Walk me through the lifecycle of ${shorten(card.title, 60)}: its states, what moves it from one to the next, and what stops a move.` })
+    } else if (card.role === 'data' && card.title !== DATA_MODEL_TITLE) {
       all.push({ ...base(card, area), id: `q:${card.id}:data_structure`, kind: 'data_structure', prompt: `What data structure holds ${shorten(card.title, 60)}, and why? How is it read and written, and what does it cost as the load grows?` })
     } else if (card.role === 'failure') {
       all.push({ ...base(card, area), id: `q:${card.id}:where_fails`, kind: 'where_fails', prompt: `Where does ${where} fail? What does the user see, and what signal tells you?` })

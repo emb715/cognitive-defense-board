@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import type { Item } from '../../core/src/types.ts'
-import { DiffView, FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, TimelineStrip, flowDiagrams, heatFor, impactFor, timelineFor } from '../src/diagrams.tsx'
+import { DataModel, DiffView, FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, StateDiagram, TimelineStrip, dataModelFor, flowDiagrams, heatFor, impactFor, timelineFor } from '../src/diagrams.tsx'
 
 const card = (id: string, title: string, body: string, extra: Partial<Item> = {}): Item =>
   ({ id, kind: 'card', by: 'claude', role: 'overview', title, body, group: 'g', x: 0, y: 0, w: 340, h: 200, z: 0, rev: 0, ...extra }) as Item
@@ -92,5 +92,55 @@ describe('diagrams drawn from the board', () => {
     expect(container.querySelector('.code.add')!.textContent).toBe('if now >= end {')
     expect([...container.querySelectorAll('.ln')].map(td => td.textContent)).toEqual(['10', '10', '11', '11'])
     expect(container.textContent).toMatch(/More in the commit/)
+  })
+
+  test('a lifecycle card draws its states and transitions; an anchored transition opens its line', () => {
+    const open = vi.fn()
+    const body = [
+      'States: inactive, active, locked, finished',
+      'Starts in: inactive',
+      'Ends in: finished',
+      'inactive → active: start date reached [if enough players] (server/quests.rs:12)',
+      'active → locked: boss spawns (server/boss.rs, line not found)',
+      'locked → active: boss dies',
+      'active → finished: contributions full',
+      'active → active: hand-in'
+    ].join('\n')
+    const cite = { label: 'abc server/quests.rs:12', title: 'quests.rs:12', kind: 'code', source: 'git', at: 1, text: '' }
+    const { container } = render(<StateDiagram body={body} evidence={['code:abc:server/quests.rs:12']} citations={{ 'code:abc:server/quests.rs:12': cite } as never} open={open} />)
+    expect([...container.querySelectorAll('.state text')].map(t => t.textContent)).toEqual(['inactive', 'active', 'locked', 'finished'])
+    expect(container.querySelectorAll('.state[data-final] rect.inner')).toHaveLength(1)
+    expect(container.querySelector('.start')).not.toBeNull()
+    const moves = container.querySelectorAll('.transition')
+    expect(moves).toHaveLength(5)
+    expect([...moves].map(m => m.getAttribute('data-kind'))).toEqual(['forward', 'forward', 'back', 'forward', 'self'])
+    expect(moves[0]!.textContent).toBe('start date reached [enough pl…')
+    ;(moves[0] as SVGGElement).dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    ;(moves[1] as SVGGElement).dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledWith(cite)
+    expect(moves[1]!.querySelector('title')!.textContent).toBe('active → locked: boss spawns (server/boss.rs, line not found)')
+    expect(render(<StateDiagram body="States: a, b" evidence={[]} citations={{}} open={open} />).container.innerHTML).toBe('')
+  })
+
+  test('the data model takes the data cards in its section, links relations by name, and a box goes to its card', () => {
+    const data = (id: string, title: string, body: string, extra: Partial<Item> = {}) => card(id, title, body, { role: 'data', ...extra } as Partial<Item>)
+    const lead = data('dm', 'Data model', 'legend')
+    const quest = data('q', 'GlobalQuest', 'Shape: a row per quest\nWhy: v0\nFields:\n- id: u32 · key\n- state: QuestState\nRelations:\n- 1–n → contribution · collects\n- 1–1 → Ghost')
+    const contribution = data('c', 'Contribution', 'Shape: rows per player\nFields:\n- amount: u32')
+    const cache = data('x', 'Cache', 'Shape: a map in memory')
+    const far = data('far', 'Elsewhere', 'Shape: x\nFields:\n- a: b', { group: 'h' })
+    const entities = dataModelFor([lead, quest, contribution, cache, far], lead)
+    expect(entities.map(e => e.name)).toEqual(['GlobalQuest', 'Contribution', 'Cache'])
+    expect(entities[0]!.relations).toEqual([{ cardinality: '1–n', to: 'c', label: 'collects' }])
+    expect(entities[2]!.note).toBe('a map in memory')
+    const go = vi.fn()
+    const { container } = render(<DataModel entities={entities} go={go} />)
+    expect([...container.querySelectorAll('.entity-name')].map(t => t.textContent)).toEqual(['GlobalQuest', 'Contribution', 'Cache'])
+    expect([...container.querySelectorAll('.entity')[0]!.querySelectorAll('.field')].map(t => t.textContent)).toEqual(['id u32 key', 'state QuestState'])
+    expect([...container.querySelectorAll('.cardinality')].map(t => t.textContent)).toEqual(['1', 'n'])
+    expect(container.querySelector('.relation-label')!.textContent).toBe('collects')
+    ;(container.querySelectorAll('.entity')[1] as SVGGElement).dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(go).toHaveBeenCalledWith('c')
   })
 })

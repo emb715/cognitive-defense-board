@@ -7,14 +7,16 @@ import type { BoardStore } from '../store.ts'
 import type { Board, CardRole, ItemData, NoteColor } from '../types.ts'
 import { diffCardBody, diffsOf } from '../defense/diffs.ts'
 import { areaOf, changeMap, connectionLabel, episodes, withImports, type ChangeMap, type Episode } from './analyze.ts'
-import { normalizeFindings, synthesizeInPasses, type Findings } from './findings.ts'
+import { normalizeFindings, synthesizeInPasses, type DataStructure, type Findings, type Lifecycle } from './findings.ts'
 import { buildPack, type EvidencePack } from './pack.ts'
 import { dependentsOf, type ImpactCard } from './dependents.ts'
-import { anchorSequences } from './anchors.ts'
+import { anchorLifecycles, anchorSequences } from './anchors.ts'
 import { dataHome } from '../db.ts'
 import { CONTEXT_TITLE, THREAT_TITLE, contextBody, layoutContext, layoutThreat, parseContext, threatOf } from '../context-diagrams.ts'
 import { GLOSSARY_TITLE, glossaryBody } from '../glossary.ts'
-import { HEAT_SHAPE, HEAT_TITLE, IMPACT_TITLE, TIMELINE_TITLE, episodeStats, impactStats, layoutFlow, layoutImpact, layoutSequence, layoutTimeline } from '../diagrams.ts'
+import {
+  DATA_MODEL_TITLE, episodeStats, HEAT_SHAPE, HEAT_TITLE, IMPACT_TITLE, impactStats, layoutEntities, layoutFlow, layoutImpact, layoutOptions, layoutRiskMatrix, layoutSequence, layoutStates, layoutTimeline, OPTIONS_TITLE, optionsLines, RISK_TITLE, riskLines, TIMELINE_TITLE, transitionLine, type OptionsMatrix
+} from '../diagrams.ts'
 
 type Placed = ItemData & { id: string }
 /** `size`: a card drawn as a diagram, sized to it; it takes a row of its own. */
@@ -98,6 +100,48 @@ const IMPACT_LEGEND = 'Left: code outside the change that depends on it, by area
 
 const TIMELINE_LEGEND = 'One column per day (per week on long changes), one row per kind of activity; bigger dots, more of it. Click a column to go to that day.'
 
+const OPTIONS_LEGEND = 'Each decision as a matrix: its options across, what they were weighed on down. The outlined column is what was chosen; a red flag marks a choice only the agent argued for. Click a decision to go to its card.'
+
+const RISK_LEGEND = 'Each risk is a dot, placed by how likely it is to bite (across) and how bad it would be (up); numbered in the order of the cards below. Filled dots are risks, rings are loose ends, squares are follow-ups. Click one to go to its card.'
+
+/** A decision's options and criteria as the matrix its card carries, or null without them. */
+export function decisionMatrix(d: Findings['decisions'][number]): OptionsMatrix | null {
+  if (!d.criteria || !d.options || d.criteria.length < 2 || d.options.length < 2) return null
+  return {
+    criteria: d.criteria,
+    options: d.options.map(o => ({
+      name: o.name,
+      chosen: o.chosen,
+      inferred: o.inferred,
+      cells: d.criteria!.map(c => {
+        const r = o.ratings.find(x => x.criterion === c)
+        return r ? { rating: r.rating, note: r.note } : { note: '' }
+      })
+    }))
+  }
+}
+
+const orNot = (text: string) => text || 'not recorded'
+
+const DATA_MODEL_LEGEND = 'Each box is a data structure with its fields; lines are relations, with how many on each end. Click a box to go to its card.'
+
+/** A lifecycle card's body: its states, where it starts and ends, then one line per transition (read back by `parseLifecycle`). */
+export function lifecycleBody(l: Lifecycle): string {
+  return [`States: ${l.states.join(', ')}`, l.initial ? `Starts in: ${l.initial}` : '', l.finals.length ? `Ends in: ${l.finals.join(', ')}` : '', ...l.transitions.map(transitionLine)].filter(Boolean).join('\n')
+}
+
+/** A data structure card's body: the four answers, then its fields and relations (read back by `parseDataModel`). */
+export function dataBody(d: DataStructure): string {
+  return [
+    `Shape: ${d.shape}`,
+    `Read and written: ${orNot(d.readWrite)}`,
+    `As load grows: ${orNot(d.cost)}`,
+    `Why: ${orNot(d.why)}`,
+    ...(d.fields?.length ? ['Fields:', ...d.fields.map(f => `- ${f.name}: ${f.type}${f.note ? ` · ${f.note}` : ''}`)] : []),
+    ...(d.relations?.length ? ['Relations:', ...d.relations.map(r => `- ${r.cardinality}${r.cardinality ? ' ' : ''}→ ${r.to}${r.label ? ` · ${r.label}` : ''}`)] : [])
+  ].join('\n')
+}
+
 const THREAT_LEGEND = 'Dashed regions are the parts of the system you trust; actors sit outside them. Each arrow is an untrusted input crossing in, labelled with the check that stops it. Red: no check, or a known gap. Click an input to go to its card.'
 
 /** The glossary card: wide, on a row of its own, tall enough for every term. */
@@ -155,11 +199,10 @@ const OWNER_LABEL = {
   agent: 'Red flag: the agent picked it. No person gave the reason; make it yours or revisit it.',
   unclear: 'Whose reason: not recorded'
 } as const
-const orNot = (text: string) => text || 'not recorded'
 
 /** The section titles a build owns, so "Explain again" can replace them and nothing else. */
 export const SECTION_TITLES = [
-  'Summary', 'How it works', 'Sequences', 'What was asked for', 'Change map', 'Before and after', 'System impact', 'Decisions', 'Data structures', 'Trust boundaries',
+  'Summary', 'How it works', 'Sequences', 'Lifecycles', 'What was asked for', 'Change map', 'Before and after', 'System impact', 'Decisions', 'Data structures', 'Trust boundaries',
   'Failure modes', 'Invariants and contracts', 'Risks, loose ends and follow-ups', 'Plan vs. actual', 'Timeline', 'Study cards'
 ]
 
@@ -236,6 +279,15 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
     below(place(section('Sequences', 'blue', cards, 2, 0, y)))
   }
 
+  // Lifecycles: each as a state diagram, its transitions as lines the board reads back.
+  if (findings.lifecycles.length) {
+    const cards: Card[] = findings.lifecycles.map(l => {
+      const evidence = [...new Set([...l.evidence, ...l.transitions.flatMap(t => t.evidence)])]
+      return { title: l.name, body: lifecycleBody(l), role: 'lifecycle', area: l.area, evidence, size: diagramSize(layoutStates(l), '', evidence.length) }
+    })
+    below(place(section('Lifecycles', 'blue', cards, 2, 0, y)))
+  }
+
   if (map.areas.length) {
     // A heat map first: one tile per area, sized by lines changed (the board draws it from the area cards).
     const heat: Card = {
@@ -294,13 +346,15 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
   if (findings.decisions.length) {
     const serves = (d: Findings['decisions'][number]) =>
       findings.requirements.length === 0 ? '' : d.serves.length ? `Serves: ${d.serves.join(', ')}` : 'Serves: nothing that was asked for. The agent decided this on its own.'
-    const cards: Card[] = findings.decisions.map(d => ({
+    const matrices = findings.decisions.map(decisionMatrix)
+    const cards: Card[] = findings.decisions.map((d, i) => ({
       title: d.title,
       body: [
         `Decided: ${d.decided}`,
         `Options: ${d.alternatives.length ? d.alternatives.join('; ') : 'no alternatives recorded'}`,
         `Why it won: ${orNot(d.why)}`,
         `Trade-offs: ${d.tradeoffs.length ? d.tradeoffs.join('; ') : 'none recorded'}`,
+        ...(matrices[i] ? optionsLines(matrices[i]!) : []),
         serves(d),
         OWNER_LABEL[d.owner]
       ]
@@ -308,13 +362,27 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
         .join('\n'),
       role: 'decision',
       area: d.area,
-      evidence: d.evidence
+      // An option's own citations back its column of the matrix.
+      evidence: [...new Set([...d.evidence, ...(matrices[i] ? (d.options ?? []).flatMap(o => o.evidence) : [])])]
     }))
+    // A matrix per compared decision first (drawn from the decision cards it leads).
+    const compared = findings.decisions.flatMap((d, i) => (matrices[i] ? [{ id: String(i), title: d.title, matrix: matrices[i]!, redFlag: d.owner === 'agent' }] : []))
+    if (compared.length) {
+      const evidence = [...new Set(compared.flatMap(c => cards[Number(c.id)]!.evidence.slice(0, 2)))].slice(0, 12)
+      cards.unshift({ title: OPTIONS_TITLE, body: OPTIONS_LEGEND, role: 'decision', evidence, size: diagramSize(layoutOptions(compared), OPTIONS_LEGEND, evidence.length) })
+    }
     below(place(section('Decisions', 'purple', cards, 3, 0, y)))
   }
 
+  // Data structures, led by a data model when any of them shows fields or relations (drawn from the cards it leads).
+  const data: Card[] = findings.dataStructures.map(d => ({ title: d.name, body: dataBody(d), role: 'data' as const, area: d.area, evidence: [...new Set([...d.evidence, ...(d.relations ?? []).flatMap(r => r.evidence)])] }))
+  if (findings.dataStructures.some(d => d.fields?.length || d.relations?.length)) {
+    const evidence = [...new Set(data.flatMap(c => c.evidence.slice(0, 3)))].slice(0, 12)
+    const model = layoutEntities(findings.dataStructures.map(d => ({ id: d.name, name: d.name, fields: d.fields ?? [], relations: d.relations ?? [], note: d.shape })))
+    data.unshift({ title: DATA_MODEL_TITLE, body: DATA_MODEL_LEGEND, role: 'data', evidence, size: diagramSize(model, DATA_MODEL_LEGEND, evidence.length) })
+  }
   pair(
-    ['Data structures', 'green', findings.dataStructures.map(d => ({ title: d.name, body: [`Shape: ${d.shape}`, `Read and written: ${orNot(d.readWrite)}`, `As load grows: ${orNot(d.cost)}`, `Why: ${orNot(d.why)}`].join('\n'), role: 'data' as const, area: d.area, evidence: d.evidence }))],
+    ['Data structures', 'green', data],
     ['Trust boundaries', 'pink', boundaryCards(findings)]
   )
 
@@ -323,7 +391,13 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
     ['Invariants and contracts', 'green', findings.invariants.map(i => ({ title: i.title, body: `Relies on: ${i.reliesOn}\nBreaks if: ${orNot(i.breaksIf)}`, role: 'invariant' as const, area: i.area, evidence: i.evidence }))]
   )
 
-  const risks: Card[] = findings.risks.map(r => ({ title: `${KIND_LABEL[r.kind]}: ${r.title}`, body: r.detail || r.title, role: r.kind, area: r.area, evidence: r.evidence }))
+  const risks: Card[] = findings.risks.map(r => ({ title: `${KIND_LABEL[r.kind]}: ${r.title}`, body: [r.detail || r.title, ...riskLines(r.likelihood, r.impact)].join('\n'), role: r.kind, area: r.area, evidence: r.evidence }))
+  // A grid first, when any risk is rated: likelihood across, impact up (drawn from the cards it leads).
+  if (findings.risks.some(r => r.likelihood && r.impact)) {
+    const evidence = [...new Set(findings.risks.flatMap(r => r.evidence.slice(0, 2)))].slice(0, 12)
+    const l = layoutRiskMatrix(findings.risks.map((r, i) => ({ id: String(i), title: r.title, kind: r.kind, likelihood: r.likelihood, impact: r.impact })))
+    risks.unshift({ title: RISK_TITLE, body: RISK_LEGEND, role: 'risk', evidence, size: diagramSize(l, RISK_LEGEND, evidence.length) })
+  }
   if (risks.length) below(place(section('Risks, loose ends and follow-ups', 'pink', risks, 3, 0, y)))
 
   if (findings.planVsActual.length) {
@@ -384,7 +458,7 @@ export function packFor(evidence: EvidenceStore, changeId: string): { pack: Evid
   return { pack: buildPack(records), areas: map.areas.map(a => a.name), map, records }
 }
 
-const BUILT_ROLES = new Set(['diff', 'summary', 'overview', 'sequence', 'requirement', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study', 'context', 'glossary'])
+const BUILT_ROLES = new Set(['diff', 'summary', 'overview', 'sequence', 'lifecycle', 'requirement', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study', 'context', 'glossary'])
 
 /** Items a previous build placed: its sections, finding cards, their arrows, and the title. The person's own items stay. */
 export function builtItems(board: Board): string[] {
@@ -419,6 +493,7 @@ export async function buildWhatHappened(
   else if (deps.runner) findings = await synthesizeInPasses(deps.runner, records, areas, change.name, { dependents: dependents?.prompt || undefined, signal: options.signal, onProgress: options.onProgress })
   else throw new Error('No findings and no model to write them.')
   findings.sequences = await anchorSequences(deps.evidence, change, records, findings.sequences, deps.home ?? dataHome()).catch(() => findings.sequences)
+  findings.lifecycles = await anchorLifecycles(deps.evidence, change, records, findings.lifecycles, deps.home ?? dataHome()).catch(() => findings.lifecycles)
   const items = layoutWhatHappened(change.name, map, episodes(records), findings, dependents?.cards ?? [], records)
 
   let board: Board

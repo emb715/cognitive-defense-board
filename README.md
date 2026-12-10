@@ -71,7 +71,7 @@ snapshots agents read.
    | How does it work? | **How it works**: the parts and the data flow, drawn as one diagram (cards and labelled arrows) |
    | Why X and not Y? | **Decisions**: what was decided, the options that lost, why it won, the trade-offs, and whose reason it was. "Red flag: the agent picked it" when only the AI gave one |
    | What if this actor is hostile? | **Trust boundaries**: who, what they can reach, the check that stops them and where, any gap |
-   | What data structure, and why? | **Data structures**: shape, how it is read and written, what it costs as load grows, why |
+   | What data structure, and why? | **Data structures**: shape, how it is read and written, what it costs as load grows, why; led by a **data model** when the evidence shows fields or relations |
    | Where does it fail? | **Failure modes** (what the user sees, the signal that tells you) beside **invariants** (what breaks if they stop holding) |
 
    Also:
@@ -96,6 +96,15 @@ snapshots agents read.
      (`AdminCommand::GlobalQuestDate { now }`), legacy names ported to snake_case and message ids,
      but never plain prose; failing that, the step's own label, inside the file it named. Steps it
      can't find say so.
+   - **Lifecycles**: 0–2 state diagrams for things the change moves through named states (a quest:
+     inactive → active → locked → finished). Rounded states, a dot into the first one, final states
+     double-bordered, each transition labelled with its trigger and guard; the card's text lists the
+     transitions, and each one is found in the code like a sequence step. The brief draws them under
+     "How does it work?", and the drill asks you to walk each one.
+   - **A data model** leads Data structures when a structure lists its fields (with key, unique or
+     nullable) or relations to another structure (with cardinality, e.g. 1–n): one box per structure
+     with its fields, relation lines with a count at each end. A box takes you to its card; the
+     brief shows the same picture under "What data structure, and why?".
    - **A decision log**: what was asked for (by you, a reviewer or the plan), which decisions serve
      each request, and which ones the agent made on its own initiative.
    - a summary, the **change map** (areas by churn; "uses (N imports)" arrows where one changed area
