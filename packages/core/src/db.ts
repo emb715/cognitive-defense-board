@@ -170,6 +170,7 @@ create table if not exists proposal_items (
 -- item is the board item it is about, or null for the whole board. Threads stay when their item is
 -- deleted (an undo can bring the item back) and go with the board. resolved is kept on the first
 -- comment. proposal links an agent's reply to the changes it suggested. Secrets stripped before insert.
+-- x, y place a pin: a thread anchored to a spot on the board (flow coordinates, kept on the first comment).
 create table if not exists comments (
   id text primary key,
   board text not null references boards(id) on delete cascade,
@@ -180,7 +181,9 @@ create table if not exists comments (
   at integer not null,
   resolved integer not null default 0,
   proposal text,
-  redactions integer not null default 0
+  redactions integer not null default 0,
+  x real,
+  y real
 );
 create index if not exists comments_board on comments(board, thread);
 `
@@ -189,5 +192,19 @@ export function openDb(path = join(dataHome(), 'boards.db')): DatabaseSync {
   const db = new DatabaseSync(path)
   db.exec('pragma journal_mode = wal; pragma busy_timeout = 5000; pragma foreign_keys = on;')
   db.exec(SCHEMA)
+  migrate(db)
   return db
+}
+
+/** Columns added after a table was first made: `create table if not exists` leaves an old table as it was. */
+const ADDED: Array<[table: string, column: string, type: string]> = [
+  ['comments', 'x', 'real'],
+  ['comments', 'y', 'real']
+]
+
+function migrate(db: DatabaseSync): void {
+  for (const [table, column, type] of ADDED) {
+    const columns = db.prepare(`pragma table_info(${table})`).all() as Array<{ name: string }>
+    if (!columns.some(c => c.name === column)) db.exec(`alter table ${table} add column ${column} ${type}`)
+  }
 }

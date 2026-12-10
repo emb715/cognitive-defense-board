@@ -120,4 +120,34 @@ describe('comments over HTTP, and @claude answering in the thread', () => {
     assert.equal(split.suggestions?.summary, 'Suggested in a comment')
     assert.equal(split.suggestions?.changes.length, 1)
   })
+
+  test('pins a thread to a spot over HTTP, moves it, and @claude reads the cards near it', async () => {
+    const board = s.boards.createBoard({ name: 'Pins' }, [
+      { id: 'i_near', ...note('Retry budget', 0, 0) },
+      { id: 'i_close', ...note('Backoff timer', 260, 0) },
+      { id: 'i_far', ...note('Release notes', 3000, 3000) }
+    ])
+    const created = await json(`/api/boards/${board.id}/comments`, { at: { x: 220, y: 60 }, text: 'Is this enough?' })
+    assert.deepEqual(created.thread.pin, { x: 220, y: 60 })
+    assert.equal(created.thread.item, null)
+    assert.deepEqual((await json(`/api/boards/${board.id}`)).comments.find((t: { id: string }) => t.id === created.thread.id).pin, { x: 220, y: 60 })
+
+    const moved = await json(`/api/comment-threads/${created.thread.id}/move`, { x: 250, y: 70 })
+    assert.deepEqual(moved.thread.pin, { x: 250, y: 70 })
+    assert.equal((await api(`/api/comment-threads/${created.thread.id}/move`, { x: 'left', y: 0 })).status, 400)
+    assert.equal((await api(`/api/boards/${board.id}/comments`, { at: { x: 1 }, text: 'no y' })).status, 400)
+    assert.equal((await api(`/api/boards/${board.id}/comments`, { item: 'i_near', at: { x: 1, y: 1 }, text: 'both' })).status, 400)
+
+    answer = 'Three retries is enough here.'
+    const asked0 = asked.length
+    await json(`/api/comment-threads/${created.thread.id}/replies`, { text: '@claude is the budget enough?' })
+    await settle()
+    assert.equal(asked.length, asked0 + 1)
+    const request = asked.at(-1)!
+    assert.match(request.prompt, /pinned to a spot on the board/)
+    assert.match(request.prompt, /Near the pin:[\s\S]*Backoff timer/)
+    assert.match(request.prompt, /Retry budget/)
+    assert.doesNotMatch(request.prompt, /Release notes/)
+    assert.match(s.comments.thread(created.thread.id).comments.at(-1)!.text, /Three retries/)
+  })
 })

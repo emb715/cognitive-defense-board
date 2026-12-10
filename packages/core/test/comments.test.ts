@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { CommentStore, mentionsClaude } from '../src/comments.ts'
+import { openDb } from '../src/db.ts'
+import { itemsNear } from '../src/geometry.ts'
 import { InvalidChange } from '../src/sanitize.ts'
 import { NotFound } from '../src/store.ts'
 import { freshStore, note } from './helpers.ts'
@@ -103,5 +109,73 @@ describe('comment threads', () => {
     assert.ok(!mentionsClaude('mail claude@example.com'))
     assert.ok(!mentionsClaude('ask @claudette'))
     assert.ok(!mentionsClaude('no mention here'))
+  })
+
+  test('pins a thread to a spot, moves it, and keeps it apart from item and board threads', () => {
+    const { store, comments, board } = setup()
+    const before = store.clock()
+    const pin = comments.create(board.id, { at: { x: 120.6, y: -40.2 }, author: 'you', text: 'Why is this empty?' })
+    assert.deepEqual(pin.pin, { x: 121, y: -40 })
+    assert.equal(pin.item, null)
+    assert.ok(store.clock() > before)
+    // Item and board threads have no spot.
+    assert.equal(comments.create(board.id, { item: 'i_db', author: 'you', text: 'x' }).pin, undefined)
+    const onBoard = comments.create(board.id, { author: 'you', text: 'y' })
+    assert.equal(onBoard.pin, undefined)
+
+    // Replies keep the pin where it is; it is listed with board-level threads (no item).
+    comments.reply(pin.id, { author: 'claude', text: 'Nothing is there yet.' })
+    assert.deepEqual(comments.thread(pin.id).pin, { x: 121, y: -40 })
+    assert.deepEqual(comments.threads({ board: board.id, item: null }).map(t => t.id).sort(), [pin.id, onBoard.id].sort())
+
+    const ticked = store.clock()
+    assert.deepEqual(comments.move(pin.id, { x: 300, y: 400 }).pin, { x: 300, y: 400 })
+    assert.ok(store.clock() > ticked)
+    assert.deepEqual(comments.threads({ board: board.id }).find(t => t.id === pin.id)?.pin, { x: 300, y: 400 })
+    assert.equal(comments.resolve(pin.id).pin?.x, 300)
+
+    assert.throws(() => comments.move(onBoard.id, { x: 1, y: 1 }), InvalidChange)
+    assert.throws(() => comments.move('c_nope', { x: 1, y: 1 }), NotFound)
+    assert.throws(() => comments.move(pin.id, { x: Number.NaN, y: 1 }), InvalidChange)
+    assert.throws(() => comments.create(board.id, { at: { x: 1e9, y: 0 }, author: 'you', text: 'far' }), InvalidChange)
+    assert.throws(() => comments.create(board.id, { item: 'i_db', at: { x: 0, y: 0 }, author: 'you', text: 'both' }), InvalidChange)
+  })
+
+  test('adds the pin columns to a database made before pins, keeping its threads', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'cdb-old-')), 'boards.db')
+    // The comments table as it was first made, with a board and a thread in it.
+    const old = new DatabaseSync(path)
+    old.exec(`
+      create table boards (id text primary key, name text not null, layout text not null, created_at integer not null, updated_at integer not null, rev integer not null default 0);
+      create table comments (id text primary key, board text not null references boards(id) on delete cascade, thread text not null, item text, author text not null, text text not null, at integer not null, resolved integer not null default 0, proposal text, redactions integer not null default 0);
+      insert into boards values ('b_old', 'Old', 'free', 1, 1, 0);
+      insert into comments (id, board, thread, item, author, text, at) values ('c_old', 'b_old', 'c_old', null, 'you', 'from before pins', 5);
+    `)
+    old.close()
+
+    const db = openDb(path)
+    const columns = (db.prepare('pragma table_info(comments)').all() as Array<{ name: string }>).map(c => c.name)
+    assert.ok(columns.includes('x') && columns.includes('y'))
+    const comments = new CommentStore(db)
+    const kept = comments.thread('c_old')
+    assert.equal(kept.comments[0]!.text, 'from before pins')
+    assert.equal(kept.pin, undefined)
+    assert.deepEqual(comments.create('b_old', { at: { x: 5, y: 6 }, author: 'you', text: 'pinned' }).pin, { x: 5, y: 6 })
+    db.close()
+    // Opening again finds the columns there and leaves them be.
+    openDb(path).close()
+  })
+
+  test('finds the items near a spot, nearest first, never arrows or ink', () => {
+    const items = [
+      { id: 'far', ...note('far away', 2000, 2000) },
+      { id: 'under', ...note('under the pin', 0, 0) },
+      { id: 'beside', ...note('beside it', 300, 0) },
+      { id: 'group', kind: 'group', title: 'Around', x: -50, y: -50, w: 600, h: 300 },
+      { id: 'arrow', kind: 'arrow', from: 'under', to: 'beside' },
+      { id: 'ink', kind: 'stroke', x: 50, y: 50, points: [0, 0, 10, 10], color: 'ink', width: 3 }
+    ] as unknown as Parameters<typeof itemsNear>[0]
+    assert.deepEqual(itemsNear(items, { x: 100, y: 60 }).map(i => i.id), ['under', 'group', 'beside'])
+    assert.deepEqual(itemsNear(items, { x: 100, y: 60 }, 0).map(i => i.id), ['under', 'group'])
   })
 })

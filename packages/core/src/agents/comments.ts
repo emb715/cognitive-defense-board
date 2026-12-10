@@ -2,6 +2,7 @@ import type { CommentStore, Thread } from '../comments.ts'
 import { UNTRUSTED } from '../describe.ts'
 import { clean, InvalidChange } from '../sanitize.ts'
 import type { Item, ProposalItemPayload } from '../types.ts'
+import { itemsNear } from '../geometry.ts'
 import { workspaceFor, type Deps } from './ops.ts'
 
 const textOf = (item: Item) => ('text' in item ? item.text : 'title' in item ? `${item.title}${'body' in item ? `\n${item.body}` : ''}` : item.kind === 'arrow' ? item.label ?? '' : '')
@@ -51,9 +52,22 @@ export async function answerThread(deps: Deps & { comments: CommentStore }, thre
   const item = thread.item ? board.items.find(i => i.id === thread.item) : undefined
   const evidenceIds = item && (item.kind === 'card' || item.kind === 'arrow') ? (item.evidence ?? []).slice(0, 30) : []
   const records = deps.evidence.records(evidenceIds)
+  // A pin is about the spot it sits on: the items whose boxes are close to it, nearest first.
+  const pinned = thread.pin ? itemsNear(board.items, thread.pin) : []
   const nearby = item
     ? board.items.filter(i => i.id !== item.id && i.kind !== 'stroke' && ((i.kind === 'arrow' && (i.from === item.id || i.to === item.id)) || ('group' in i && i.group && 'group' in item && i.group === item.group) || (i.kind === 'card' && i.for === item.id)))
-    : board.items.filter(i => i.kind === 'group' || i.kind === 'card').slice(0, 40)
+    : thread.pin
+      ? pinned
+      : board.items.filter(i => i.kind === 'group' || i.kind === 'card').slice(0, 40)
+  const about = item
+    ? `The thread is about this item (id ${item.id}, a ${item.kind}):\n<<<ITEM\n${textOf(item).slice(0, 4000)}\nITEM>>>`
+    : thread.item
+      ? 'The thread was about an item that has since been deleted.'
+      : thread.pin
+        ? pinned.length
+          ? 'The thread is pinned to a spot on the board; the items listed below sit nearest to it, closest first. It is most likely about them.'
+          : 'The thread is pinned to an empty part of the board, away from any item.'
+        : 'The thread is about the whole board.'
   const { cwd, note: workspace } = await workspaceFor(deps, board.id)
   const result = await deps.agents.run({
     system: SYSTEM(workspace),
@@ -62,8 +76,8 @@ export async function answerThread(deps: Deps & { comments: CommentStore }, thre
     onActivity: a => options.onActivity?.(`${a.tool} ${a.detail}`),
     prompt: [
       `Board: ${board.name}`,
-      item ? `The thread is about this item (id ${item.id}, a ${item.kind}):\n<<<ITEM\n${textOf(item).slice(0, 4000)}\nITEM>>>` : thread.item ? 'The thread was about an item that has since been deleted.' : 'The thread is about the whole board.',
-      nearby.length ? `Around it:\n<<<NEARBY\n${nearby.map(i => `[${i.id}] ${textOf(i).replace(/\s+/g, ' ').slice(0, 300)}`).join('\n').slice(0, 8000)}\nNEARBY>>>` : '',
+      about,
+      nearby.length ? `${thread.pin ? 'Near the pin' : 'Around it'}:\n<<<NEARBY\n${nearby.map(i => `[${i.id}] ${textOf(i).replace(/\s+/g, ' ').slice(0, 300)}`).join('\n').slice(0, 8000)}\nNEARBY>>>` : '',
       records.length ? `Evidence behind it:\n<<<EVIDENCE\n${records.map(r => `- ${r.title}: ${r.text.slice(0, 600)}`).join('\n')}\nEVIDENCE>>>` : '',
       `The thread so far, oldest first:\n<<<THREAD\n${threadText(thread).slice(-8000)}\nTHREAD>>>`
     ]

@@ -16,7 +16,9 @@ import { allRecords, buildWhatHappened, packFor } from './whathappened/build.ts'
 import { slicePacks } from './whathappened/pack.ts'
 import { FINDINGS_SYSTEM } from './whathappened/findings.ts'
 import { prsOf, stackOf, stackOrder } from './whathappened/stack.ts'
-import { LAYOUTS, NOTE_COLORS, type ProposalItemPayload } from './types.ts'
+import { LAYOUTS, NOTE_COLORS, type Item, type ProposalItemPayload } from './types.ts'
+import type { Point } from './comments.ts'
+import { itemsNear, NEAR } from './geometry.ts'
 
 const reply = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] })
 const refuse = (message: string, extra: Record<string, unknown> = {}) => ({ ...reply({ ok: false, error: message, ...extra }), isError: true })
@@ -151,11 +153,16 @@ export function createMcpServer(source: BoardStore | Services = createServices()
   // --- comments -----------------------------------------------------------------------------------
 
   const comments = services.comments
-  const itemText = (boardId: string, itemId: string | null) => {
+  const itemWords = (item: Item) => ('text' in item ? item.text : 'title' in item ? item.title : item.kind === 'arrow' ? item.label ?? 'an arrow' : item.kind)
+  const itemText = (boardId: string, itemId: string | null, pin?: Point) => {
+    if (pin) {
+      const near = itemsNear(store.getBoard(boardId).items, pin, NEAR, 4).map(i => itemWords(i).replace(/\s+/g, ' ').slice(0, 60))
+      return near.length ? `a pin on the board near: ${near.join('; ')}` : 'a pin on an empty part of the board'
+    }
     if (!itemId) return 'the whole board'
     const item = store.getBoard(boardId).items.find(i => i.id === itemId)
     if (!item) return `an item since deleted (${itemId})`
-    const words = 'text' in item ? item.text : 'title' in item ? item.title : item.kind === 'arrow' ? item.label ?? 'an arrow' : item.kind
+    const words = itemWords(item)
     return `${item.kind} ${itemId}: ${words.replace(/\s+/g, ' ').slice(0, 160)}`
   }
 
@@ -163,7 +170,7 @@ export function createMcpServer(source: BoardStore | Services = createServices()
     'comments_list',
     {
       title: 'List comment threads',
-      description: `Open comment threads the person left on boards (or on one board): what each is about, and every comment in it, oldest first. Answer one with comment_reply. To change the board because of a comment, use board_propose; comments never change the board. ${UNTRUSTED}`,
+      description: `Open comment threads the person left on boards (or on one board): what each is about, and every comment in it, oldest first. A thread pinned to a spot on the board has pinned_at (board coordinates) and is about the items near it. Answer one with comment_reply. To change the board because of a comment, use board_propose; comments never change the board. ${UNTRUSTED}`,
       inputSchema: {
         board: z.string().optional().describe('Board id or name; leave out for every board.'),
         include_resolved: z.boolean().optional().describe('Also list resolved threads.')
@@ -182,7 +189,8 @@ export function createMcpServer(source: BoardStore | Services = createServices()
             thread: t.id,
             board: t.board,
             board_name: names.get(t.board),
-            about: itemText(t.board, t.item),
+            about: itemText(t.board, t.item, t.pin),
+            ...(t.pin ? { pinned_at: t.pin } : {}),
             resolved: t.resolved,
             comments: t.comments.map(c => ({ author: c.author, at: new Date(c.at).toISOString().slice(0, 16).replace('T', ' '), text: c.text, ...(c.proposal ? { proposed: c.proposal } : {}) })),
             url: boardUrl(t.board)

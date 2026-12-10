@@ -70,3 +70,25 @@ export function freeSpot(
   }
   return start
 }
+
+/** How far from a point an item's box still counts as near it, in board units. */
+export const NEAR = 320
+
+/**
+ * The items whose boxes come within `reach` of a point, nearest first (a box around the point is at
+ * distance 0). Items with no area of their own (arrows) are never near; neither are pen strokes.
+ */
+export function itemsNear<T extends Item>(items: T[], point: { x: number; y: number }, reach = NEAR, limit = 12): T[] {
+  const near: Array<{ item: T; distance: number }> = []
+  for (const item of items) {
+    if (item.kind === 'stroke') continue
+    const box = boxOf(item)
+    if (!box) continue
+    const dx = Math.max(box.x - point.x, 0, point.x - (box.x + box.w))
+    const dy = Math.max(box.y - point.y, 0, point.y - (box.y + box.h))
+    const distance = Math.hypot(dx, dy)
+    if (distance <= reach) near.push({ item, distance })
+  }
+  // A group around the point holds it, but its members say more: they go first at the same distance.
+  return near.sort((a, b) => a.distance - b.distance || Number(a.item.kind === 'group') - Number(b.item.kind === 'group')).slice(0, limit).map(n => n.item)
+}
