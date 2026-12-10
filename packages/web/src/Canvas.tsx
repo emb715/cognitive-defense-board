@@ -461,7 +461,8 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
 
   const onDoubleClick = (event: React.MouseEvent) => {
     if (tool !== 'select' && tool !== 'area') return
-    if (!(event.target instanceof Element) || !event.target.closest('.react-flow__pane')) return
+    // Nodes sit inside the pane: a double-click on one edits it (onNodeDoubleClick), it makes no note.
+    if (!(event.target instanceof Element) || !event.target.closest('.react-flow__pane') || event.target.closest('.react-flow__node')) return
     create('note', flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }))
   }
 
