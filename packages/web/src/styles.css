@@ -27,7 +27,9 @@
  *                  .filter-bar (narrow the board to an area or kind; the rest dims), .card-short and
  *                  .card-fold (a long card shown short, and the way to open or close it),
  *                  .comment-badge (an item's comment count on the board), .thread and .comment (a comment
- *                  thread in the Comments tab), .comment-composer (writing one), .comment-focus (which item)
+ *                  thread in the Comments tab), .comment-composer (writing one), .comment-focus (which item),
+ *                  .field-note (what a field was read as, toned ok / warn / danger), .step-list (the steps of
+ *                  background work, done / now / next)
  *   4. Deltas      scoped adjustments, and the overrides of the canvas library (xyflow).
  *
  * Adding a pattern: name the job, add it to the list above, use tokens only.
@@ -637,6 +639,17 @@ button.thread-anchor:hover { color: var(--accent); }
 .pick-list label { display: flex; gap: var(--s-2); padding: var(--s-1) var(--s-2); font-size: var(--text-sm); border-radius: var(--r-sm); }
 .pick-list label:hover { background: var(--surface-2); }
 .pick-list small { color: var(--ink-3); }
+/* What a field was read as, under it. */
+.field-note { margin: 0; font-size: var(--text-xs); color: var(--ink-2); }
+.field-note[data-tone='ok'] { color: var(--ok); }
+.field-note[data-tone='warn'] { color: var(--warn); }
+.field-note[data-tone='danger'] { color: var(--danger); }
+
+/* The steps of background work: done, the one running now, and those still to come. */
+.step-list { display: flex; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.step-list li { flex: 1; padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-sm); font-size: var(--text-sm); color: var(--ink-3); }
+.step-list li[data-state='now'] { border-color: var(--accent); color: var(--ink); font-weight: 600; }
+.step-list li[data-state='done'] { color: var(--ok); }
 
 /* A Defense drill. */
 .question { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }

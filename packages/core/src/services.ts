@@ -24,6 +24,8 @@ export type Services = {
   jobs: Jobs
   run?: CommandRunner
   projectsDir?: string
+  /** The home folder to look for clones under; tests pass a fake one. */
+  home?: string
 }
 
 /** Bump the shared clock so every open page and process notices a change. */
@@ -68,6 +70,7 @@ export function createServices(overrides: Partial<Services> = {}): Services {
     adapters: overrides.adapters ?? defaultAdapters,
     jobs: overrides.jobs ?? new Jobs(() => bump(db)),
     run: overrides.run,
-    projectsDir: overrides.projectsDir
+    projectsDir: overrides.projectsDir,
+    home: overrides.home
   }
 }

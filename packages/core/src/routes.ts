@@ -6,10 +6,11 @@ import { toBriefHtml, toBriefMarkdown } from './defense/brief.ts'
 import { DefenseStore, gradeAnswer, markBoard, type Drill } from './defense/defense.ts'
 import { listSessions } from './evidence/claude-code.ts'
 import { collectChange } from './evidence/collect.ts'
+import { cachedDiscovery, knownRepos, resolveWhat, type LocalRepo } from './evidence/quick.ts'
 import { githubRepoOf } from './evidence/git.ts'
 import { cite, githubRepoFrom } from './evidence/provenance.ts'
 import { runCommand } from './evidence/run.ts'
-import type { RecordKind, SourceKind } from './evidence/types.ts'
+import type { ChangeScope, RecordKind, SourceKind } from './evidence/types.ts'
 import { toCsv, toHtml, toMarkdown } from './export.ts'
 import { InvalidChange } from './sanitize.ts'
 import type { Services } from './services.ts'
@@ -89,6 +90,12 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
 
   // --- changes and evidence ----------------------------------------------------------------------
   if (a === 'changes' && !id && method === 'GET') return { changes: s.evidence.listChanges() }
+  if (a === 'changes' && id === 'quick' && !b && method === 'POST') {
+    // One click on "Collect and explain" is the ask: create, collect, then one model call.
+    const input = await r.body()
+    const change = s.evidence.createChange(String(input.name ?? ''), (input.scope ?? {}) as ChangeScope)
+    return { change, job: input.explain === false ? startCollect(s, change) : startCollectAndExplain(s, change) }
+  }
   if (a === 'changes' && !id && method === 'POST') {
     const input = await r.body()
     return { change: s.evidence.createChange(String(input.name ?? ''), (input.scope ?? {}) as never) }
@@ -105,14 +112,8 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
     }
     if (b === 'collect' && method === 'POST') {
       const change = s.evidence.change(id)
-      if (s.jobs.running('collect', {}) && s.jobs.list({ change: id }).some(j => j.state === 'running' && j.kind === 'collect')) throw new InvalidChange('Already collecting this change.')
-      return {
-        job: s.jobs.start('collect', `Collecting evidence for ${change.name}`, { change: id }, async ({ update }) => {
-          update('Reading sessions, git and GitHub')
-          const result = await collectChange(s.boards, s.evidence, id, s.adapters, { run: s.run, projectsDir: s.projectsDir })
-          update(`${result.records} records, ${result.links} links${result.redactions ? `, ${result.redactions} secrets stripped` : ''}`)
-        })
-      }
+      if (busyWith(s, id, 'collect', 'explain')) throw new InvalidChange('Already collecting this change.')
+      return { job: startCollect(s, change) }
     }
     if (b === 'timeline' && method === 'GET') {
       const list = (key: string) => url.searchParams.getAll(key).flatMap(v => v.split(',')).filter(Boolean)
@@ -133,7 +134,7 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
         job: s.jobs.start('whathappened', `Explaining ${change.name}`, { change: id }, async ({ signal, update }) => {
           update('Reading the evidence and writing the explanation')
           const result = await buildWhatHappened({ boards: s.boards, evidence: s.evidence, runner: s.model }, id, { findings: input.findings, signal, onProgress: update })
-          update(`Board ready: ${result.cited} cited cards, ${result.inferred} inferred`)
+          update(boardReady(result))
         })
       }
     }
@@ -238,6 +239,24 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
     const input = await r.body()
     return { transcript: s.evidence.addTranscript(String(input.name ?? ''), String(input.text ?? '')) }
   }
+  if (a === 'repos' && !id && method === 'GET') return { repos: await pickerRepos(s, url.searchParams.get('refresh') === '1') }
+  if (a === 'quick' && id === 'resolve' && method === 'POST') {
+    const input = await r.body()
+    const repos = await pickerRepos(s)
+    const path = typeof input.repo === 'string' ? input.repo.trim().replace(/\/+$/, '') : ''
+    let picked: LocalRepo | null = null
+    if (path) {
+      if (!path.startsWith('/')) throw new InvalidChange('give the repository as an absolute path')
+      picked = repos.find(x => x.path === path) ?? null
+      if (!picked) {
+        const top = await isRepo(path)
+        if (top.code !== 0) return { ok: false, error: `${path} is not a git repository.`, needsRepo: '' }
+        const root = top.stdout.trim()
+        picked = repos.find(x => x.path === root) ?? { path: root, name: root.split('/').pop() ?? root, github: await githubRepoOf(root, s.run).catch(() => null), touchedAt: 0 }
+      }
+    }
+    return resolveWhat(String(input.text ?? '').slice(0, 2000), picked, repos, s.run)
+  }
   if (a === 'repo' && method === 'GET') {
     const path = url.searchParams.get('path') ?? ''
     if (!path.startsWith('/')) throw new InvalidChange('give the repository as an absolute path')
@@ -331,6 +350,43 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
   if (a === 'jobs' && id && b === 'stop' && method === 'POST') return { stopped: s.jobs.stop(id) }
   void c
   return undefined
+}
+
+/** A job of one of these kinds is running on the change. */
+const busyWith = (s: Services, change: string, ...kinds: string[]) => s.jobs.list({ change }).some(j => j.state === 'running' && kinds.includes(j.kind))
+
+const collected = (result: { records: number; links: number; redactions: number }) =>
+  `${result.records} records, ${result.links} links${result.redactions ? `, ${result.redactions} secrets stripped` : ''}`
+const boardReady = (result: { cited: number; inferred: number }) => `Board ready: ${result.cited} cited cards, ${result.inferred} inferred`
+
+/** Collect a change's evidence in the background. No model call. */
+function startCollect(s: Services, change: { id: string; name: string }) {
+  return s.jobs.start('collect', `Collecting evidence for ${change.name}`, { change: change.id }, async ({ update }) => {
+    update('Reading sessions, git and GitHub')
+    update(collected(await collectChange(s.boards, s.evidence, change.id, s.adapters, { run: s.run, projectsDir: s.projectsDir })))
+  })
+}
+
+/**
+ * Collect, then explain, as one background job. Nothing collected means nothing to explain: the
+ * job stops there with a reason and makes no model call.
+ */
+function startCollectAndExplain(s: Services, change: { id: string; name: string }) {
+  return s.jobs.start('explain', `Explaining ${change.name}`, { change: change.id }, async ({ signal, update }) => {
+    update('Collecting…')
+    const result = await collectChange(s.boards, s.evidence, change.id, s.adapters, { run: s.run, projectsDir: s.projectsDir })
+    if (signal.aborted) return
+    if (result.records === 0) throw new Error(`Nothing collected, so nothing to explain.${result.warnings.length ? ` ${result.warnings.join(' ')}` : ' Check the scope on the change page.'}`)
+    update(`Explaining… (${collected(result)})`)
+    const built = await buildWhatHappened({ boards: s.boards, evidence: s.evidence, runner: s.model }, change.id, { signal, onProgress: p => update(`Explaining… ${p}`) })
+    update(boardReady(built))
+  })
+}
+
+/** Repos for the picker: those used by changes, then clones found under the home folder. */
+async function pickerRepos(s: Services, refresh = false): Promise<LocalRepo[]> {
+  const used = s.evidence.listChanges().flatMap(c => (c.scope.repo ? [{ path: c.scope.repo, at: c.updatedAt }] : []))
+  return knownRepos(used, await cachedDiscovery({ home: s.home, refresh }))
 }
 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'board'

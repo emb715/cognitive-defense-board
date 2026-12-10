@@ -61,7 +61,7 @@ describe('ChangesList', () => {
     const onNew = vi.fn()
     render(<ChangesList changes={[]} onOpen={vi.fn()} onNew={onNew} />)
     expect(screen.getByText('None yet.')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'Explain a piece of work' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Explain a change' }))
     expect(onNew).toHaveBeenCalled()
   })
 
