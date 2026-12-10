@@ -10,7 +10,7 @@ import { DefensePanel } from './defense.tsx'
 import { SummaryPanel } from './summary.tsx'
 import { Icon } from './icons.tsx'
 import { JobStrip } from './jobs.tsx'
-import { AskDialog, BoardMenu, PlanDialog, ProposalsPanel } from './Panels.tsx'
+import { AskDialog, BoardMenu, NewMenu, PlanDialog, ProposalsPanel, useDismiss } from './Panels.tsx'
 import { tourStops } from './tour.ts'
 
 type Route = { kind: 'board'; id: string } | { kind: 'change'; id: string } | { kind: 'brief'; id: string } | { kind: 'changes' } | { kind: 'home' }
@@ -27,6 +27,10 @@ function parseRoute(): Route {
 const hashOf = (route: Route) =>
   route.kind === 'board' || route.kind === 'change' ? `#/${route.kind}/${route.id}` : route.kind === 'brief' ? `#/change/${route.id}/brief` : route.kind === 'changes' ? '#/changes' : ''
 
+/** The side panel's widths: 25% wider than it used to be by default, never narrower than its content needs. */
+const PANEL_DEFAULT = 425
+const PANEL_MIN = 320
+
 export function App() {
   const [route, setRoute] = useState<Route>(parseRoute)
   const [boards, setBoards] = useState<BoardSummary[]>([])
@@ -36,6 +40,15 @@ export function App() {
   const [linked, setLinked] = useState<Work | null>(null)
   const [jobs, setJobs] = useState<Job[]>([])
   const [menu, setMenu] = useState(false)
+  const [newMenu, setNewMenu] = useState(false)
+  const boardsButton = useRef<HTMLButtonElement>(null)
+  const newButton = useRef<HTMLButtonElement>(null)
+  // Stable, so a menu's outside-click listener isn't re-registered on every render.
+  const closeMenu = useCallback(() => setMenu(false), [])
+  const closeNewMenu = useCallback(() => setNewMenu(false), [])
+  const exportButton = useRef<HTMLButtonElement>(null)
+  const exportMenuRef = useRef<HTMLDivElement>(null)
+  const closeExportMenu = useCallback(() => setExportMenu(false), [])
   const [exportMenu, setExportMenu] = useState(false)
   const [planOpen, setPlanOpen] = useState(false)
   const [changeOpen, setChangeOpen] = useState(false)
@@ -65,6 +78,38 @@ export function App() {
   }, [])
   const fail = useCallback((text: string) => say(text, 'error'), [say])
   const [loadingDemo, setLoadingDemo] = useState(false)
+  // The side panel's width: dragged from its left edge, remembered on this device.
+  const [panelWidth, setPanelWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('cdb.panelWidth'))
+      return saved >= PANEL_MIN ? saved : PANEL_DEFAULT
+    } catch {
+      return PANEL_DEFAULT
+    }
+  })
+  const resizePanel = useCallback((width: number) => {
+    const next = Math.round(Math.min(Math.max(width, PANEL_MIN), Math.max(PANEL_MIN, window.innerWidth * 0.6)))
+    setPanelWidth(next)
+    try {
+      localStorage.setItem('cdb.panelWidth', String(next))
+    } catch {
+      // Not remembered on this device; the width still applies now.
+    }
+  }, [])
+  const startPanelResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const right = (event.currentTarget.parentElement as HTMLElement).getBoundingClientRect().right
+    const move = (e: PointerEvent) => resizePanel(right - e.clientX)
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      document.body.style.cursor = ''
+    }
+    document.body.style.cursor = 'col-resize'
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+  useDismiss(exportMenuRef, exportButton, closeExportMenu)
 
   const go = useCallback((next: Route) => {
     location.hash = hashOf(next)
@@ -131,7 +176,6 @@ export function App() {
       setReadinessState(on)
       if (!on) {
         setTesting(false)
-        setPanel(p => (p === 'defense' ? 'summary' : p))
       }
       try {
         await api.setReadiness(linked.id, on)
@@ -274,7 +318,8 @@ export function App() {
   const pending = view?.proposals.reduce((n, p) => n + p.items.filter(i => i.state === 'pending').length, 0) ?? 0
   const routeRunning = jobs.some(j => j.kind === 'route' && j.state === 'running')
   const canTour = useMemo(() => (view ? tourStops(view.board.items).length > 0 : false), [view])
-  const hasRoute = Boolean(view?.board.items.some(i => i.kind === 'group') && view.board.items.some(i => i.kind === 'action' && !i.done))
+  // The route is for plan boards: on a board that explains a finished change, there's nothing to run.
+  const hasRoute = !linked && Boolean(view?.board.items.some(i => i.kind === 'group') && view.board.items.some(i => i.kind === 'action' && !i.done))
 
   if (!api.hasToken()) {
     return (
@@ -290,7 +335,7 @@ export function App() {
   return (
     <div className="app">
       <header className="bar" style={{ position: 'relative' }}>
-        <button className="btn" data-variant="quiet" onClick={() => setMenu(m => !m)} aria-haspopup="menu" aria-expanded={menu}>
+        <button ref={boardsButton} className="btn" data-variant="quiet" onClick={() => setMenu(m => !m)} aria-haspopup="menu" aria-expanded={menu}>
           <Icon name="boards" /> Boards <Icon name="chevron" size={14} />
         </button>
         <button className="btn" data-variant="quiet" aria-pressed={route.kind === 'changes' || route.kind === 'change'} onClick={() => go({ kind: 'changes' })}>
@@ -336,11 +381,11 @@ export function App() {
                 </button>
               ))}
             <div style={{ position: 'relative' }}>
-              <button className="btn" onClick={() => setExportMenu(m => !m)} aria-haspopup="menu" aria-expanded={exportMenu}>
+              <button ref={exportButton} className="btn" onClick={() => setExportMenu(m => !m)} aria-haspopup="menu" aria-expanded={exportMenu}>
                 Export <Icon name="chevron" size={14} />
               </button>
               {exportMenu && (
-                <div className="menu" role="menu" style={{ top: 38, right: 0, minWidth: 180 }} onMouseLeave={() => setExportMenu(false)}>
+                <div ref={exportMenuRef} className="menu" role="menu" style={{ top: 38, right: 0, minWidth: 180 }}>
                   {(['md', 'csv', 'html'] as const).map(format => (
                     <button
                       key={format}
@@ -391,32 +436,27 @@ export function App() {
             </button>
           </>
         )}
-        <button className="btn" onClick={() => setPlanOpen(true)}>
-          <Icon name="sparkle" /> New from plan
-        </button>
-        <button className="btn" onClick={() => setChangeOpen(true)} title="Explain a PR, a branch or a commit range on a board">
-          Explain a change
+        <button ref={newButton} className="btn" data-variant="primary" onClick={() => setNewMenu(m => !m)} aria-haspopup="menu" aria-expanded={newMenu}>
+          <Icon name="sparkle" /> New <Icon name="chevron" size={14} />
         </button>
         {menu && (
           <BoardMenu
             boards={boards}
             currentId={view?.board.id ?? null}
+            trigger={boardsButton}
             onOpen={id => go({ kind: 'board', id })}
-            onNew={() => void newBoard()}
-            onPlan={() => {
-              setMenu(false)
-              setPlanOpen(true)
-            }}
-            onExplain={() => {
-              setMenu(false)
-              setChangeOpen(true)
-            }}
-            onDemo={() => {
-              setMenu(false)
-              void loadDemo()
-            }}
             onDelete={() => void deleteBoard()}
-            onClose={() => setMenu(false)}
+            onClose={closeMenu}
+          />
+        )}
+        {newMenu && (
+          <NewMenu
+            trigger={newButton}
+            onExplain={() => setChangeOpen(true)}
+            onPlan={() => setPlanOpen(true)}
+            onBlank={() => void newBoard()}
+            onDemo={() => void loadDemo()}
+            onClose={closeNewMenu}
           />
         )}
       </header>
@@ -452,12 +492,27 @@ export function App() {
               </ReactFlowProvider>
             </div>
             {panel && (
+              <div className="panel-dock" style={{ width: panelWidth }}>
+              <div
+                className="panel-resize"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize the panel"
+                aria-valuenow={panelWidth}
+                aria-valuemin={PANEL_MIN}
+                tabIndex={0}
+                onPointerDown={startPanelResize}
+                onKeyDown={e => {
+                  if (e.key === 'ArrowLeft') resizePanel(panelWidth + 32)
+                  else if (e.key === 'ArrowRight') resizePanel(panelWidth - 32)
+                }}
+                onDoubleClick={() => resizePanel(PANEL_DEFAULT)}
+                title="Drag to resize; double-click to reset"
+              />
               <aside className="panel" aria-label="Side panel">
                 <div className="tabs" role="tablist">
                   {linked && <button className="tab" role="tab" aria-selected={panel === 'summary'} onClick={() => setPanel('summary')}>Summary</button>}
-                  {linked && readiness && (
-                    <button className="tab" role="tab" aria-selected={panel === 'defense'} onClick={() => setPanel('defense')}>Readiness</button>
-                  )}
+                  {linked && <button className="tab" role="tab" aria-selected={panel === 'defense'} onClick={() => setPanel('defense')}>Readiness</button>}
                   <button className="tab" role="tab" aria-selected={panel === 'suggestions'} onClick={() => setPanel('suggestions')}>
                     Suggestions{pending ? ` (${pending})` : ''}
                   </button>
@@ -486,13 +541,19 @@ export function App() {
                     onResolve={(thread, resolved) => void writeComment(() => api.resolveThread(thread, resolved))}
                     onShowSuggestions={() => setPanel('suggestions')}
                   />
-                ) : panel === 'defense' && linked && readiness ? (
+                ) : panel === 'defense' && linked ? (
                   <DefensePanel
                     changeId={linked.id}
                     refreshKey={refreshKey}
                     citations={citations}
                     testing={testing}
-                    onTesting={setTesting}
+                    onTesting={on => {
+                      // Testing is how readiness gets tracked: a first test turns it on.
+                      if (on && !readiness) void changeReadiness(true)
+                      setTesting(on)
+                    }}
+                    enabled={readiness}
+                    onEnabled={on => void changeReadiness(on)}
                     onError={fail}
                     onOpenCitation={openCitation}
                     onOpenBrief={() => {
@@ -511,6 +572,7 @@ export function App() {
                   />
                 )}
               </aside>
+              </div>
             )}
           </>
         )}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Switch } from './switch.tsx'
 import { api, type AnswerKey, type CitationInfo, type DefenseState, type DrillView, type Grade } from './api.ts'
 
 const KIND = {
@@ -38,6 +39,8 @@ export function DefensePanel({
   citations,
   testing,
   onTesting,
+  enabled,
+  onEnabled,
   onError,
   onOpenCitation,
   onOpenBrief
@@ -47,6 +50,9 @@ export function DefensePanel({
   citations: Record<string, CitationInfo>
   testing: boolean
   onTesting: (on: boolean) => void
+  /** Readiness tracked for this change; off, the tab explains and offers to turn it on. */
+  enabled: boolean
+  onEnabled: (on: boolean) => void
   onError: (text: string) => void
   onOpenCitation: (info: CitationInfo) => void
   onOpenBrief: () => void
@@ -251,9 +257,34 @@ export function DefensePanel({
     )
   }
 
+  const toggle = (
+    <Switch
+      on={enabled}
+      onChange={onEnabled}
+      label={enabled ? 'Readiness is on' : 'Readiness is off'}
+      note={enabled ? "Scores and defended / shaky / can't-explain marks show on the board and in the brief." : 'The board and the brief only explain. Turn it on to track how well you can explain this change.'}
+    />
+  )
+
+  // --- readiness off: what it is, and two ways to turn it on -------------------------------------
+  if (!enabled) {
+    return (
+      <>
+        {toggle}
+        <p className="panel-note">With readiness on, you test yourself on the five whiteboard questions with the board's answers hidden. Each answer is graded on reasons, not recall, and marks the board so you see what to re-read.</p>
+        <div className="proposal-actions">
+          <button className="btn" data-variant="primary" onClick={() => onTesting(true)} title="Turns readiness on and starts a test">
+            Test yourself
+          </button>
+        </div>
+      </>
+    )
+  }
+
   // --- studying (the default) -------------------------------------------------------------------
   return (
     <>
+      {toggle}
       <div className="meter" aria-label={`Readiness ${state.readiness} percent`}>
         <span className="panel-note">Readiness</span>
         <span className="meter-value">{state.readiness}%</span>

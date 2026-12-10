@@ -38,12 +38,14 @@ vi.mock('../src/api.ts', () => ({ api }))
 const { DefensePanel } = await import('../src/defense.tsx')
 
 /** The panel with test mode held by its parent, as the app holds it. */
-function Harness({ initial = false }: { initial?: boolean }) {
+function Harness({ initial = false, on = true }: { initial?: boolean; on?: boolean }) {
   const [testing, setTesting] = useState(initial)
+  const [enabled, setEnabled] = useState(on)
   return (
     <>
       <output aria-label="mode">{testing ? 'testing' : 'studying'}</output>
-      <DefensePanel changeId="c1" refreshKey={0} citations={{}} testing={testing} onTesting={setTesting} onError={() => {}} onOpenCitation={() => {}} onOpenBrief={() => {}} />
+      <output aria-label="readiness">{enabled ? 'on' : 'off'}</output>
+      <DefensePanel changeId="c1" refreshKey={0} citations={{}} testing={testing} onTesting={t => { if (t) setEnabled(true); setTesting(t) }} enabled={enabled} onEnabled={setEnabled} onError={() => {}} onOpenCitation={() => {}} onOpenBrief={() => {}} />
     </>
   )
 }
@@ -95,5 +97,22 @@ describe('readiness and test mode', () => {
     await user.click(screen.getByRole('button', { name: 'Answer' }))
     await user.click(await screen.findByRole('button', { name: 'Done: see where you stand' }))
     expect(screen.getByLabelText('mode').textContent).toBe('studying')
+  })
+
+  test('with readiness off the tab explains it, and a switch or a test turns it on', async () => {
+    api.defense.mockResolvedValue({ ...state(), enabled: false })
+    api.startDrill.mockResolvedValue(drill([]))
+    const user = userEvent.setup()
+    const { unmount } = render(<Harness on={false} />)
+    expect(await screen.findByText('Readiness is off')).toBeTruthy()
+    expect(screen.queryByText('40%')).toBeNull()
+    await user.click(screen.getByRole('switch'))
+    expect(screen.getByLabelText('readiness').textContent).toBe('on')
+    expect(await screen.findByText('40%')).toBeTruthy()
+    unmount()
+    render(<Harness on={false} />)
+    await user.click(await screen.findByRole('button', { name: 'Test yourself' }))
+    expect(screen.getByLabelText('readiness').textContent).toBe('on')
+    expect(await screen.findByText('Why q1?')).toBeTruthy()
   })
 })

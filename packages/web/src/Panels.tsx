@@ -1,34 +1,20 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import type { Board, Layout, Proposal, ProposalItem } from '../../core/src/types.ts'
 import type { BoardSummary } from './api.ts'
 
-// --- board menu --------------------------------------------------------------------------------
+// --- menus -------------------------------------------------------------------------------------
 
-export function BoardMenu({
-  boards,
-  currentId,
-  onOpen,
-  onNew,
-  onPlan,
-  onExplain,
-  onDemo,
-  onDelete,
-  onClose
-}: {
-  boards: BoardSummary[]
-  currentId: string | null
-  onOpen: (id: string) => void
-  onNew: () => void
-  onPlan: () => void
-  onExplain: () => void
-  /** Build the demo board (every component on made-up data) and open it. */
-  onDemo?: () => void
-  onDelete: () => void
-  onClose: () => void
-}) {
-  const ref = useRef<HTMLDivElement>(null)
+/**
+ * Close a menu on Esc or a press outside it. A press on its own button is not "outside": that
+ * button toggles the menu itself, so counting it here would close and reopen it in one click.
+ */
+export function useDismiss(menu: RefObject<HTMLElement | null>, trigger: RefObject<HTMLElement | null> | undefined, onClose: () => void) {
   useEffect(() => {
-    const away = (event: MouseEvent) => !ref.current?.contains(event.target as Node) && onClose()
+    const away = (event: MouseEvent) => {
+      const target = event.target as Node
+      if (menu.current?.contains(target) || trigger?.current?.contains(target)) return
+      onClose()
+    }
     const esc = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
     window.addEventListener('mousedown', away)
     window.addEventListener('keydown', esc)
@@ -36,25 +22,31 @@ export function BoardMenu({
       window.removeEventListener('mousedown', away)
       window.removeEventListener('keydown', esc)
     }
-  }, [onClose])
+  }, [menu, trigger, onClose])
+}
+
+/** Switch boards, or delete the one open. Making something new lives in the New menu. */
+export function BoardMenu({
+  boards,
+  currentId,
+  trigger,
+  onOpen,
+  onDelete,
+  onClose
+}: {
+  boards: BoardSummary[]
+  currentId: string | null
+  trigger?: RefObject<HTMLElement | null>
+  onOpen: (id: string) => void
+  onDelete: () => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useDismiss(ref, trigger, onClose)
   const count = (b: BoardSummary) => Object.entries(b.counts).filter(([k]) => k !== 'arrow' && k !== 'group').reduce((n, [, v]) => n + v, 0)
   return (
     <div className="menu" ref={ref} role="menu" style={{ top: 48, left: 12 }}>
-      <button className="menu-item" role="menuitem" onClick={onPlan}>
-        New board from a plan…
-      </button>
-      <button className="menu-item" role="menuitem" onClick={onExplain}>
-        Explain a change…
-      </button>
-      <button className="menu-item" role="menuitem" onClick={onNew}>
-        New blank board
-      </button>
-      {onDemo && (
-        <button className="menu-item" role="menuitem" onClick={onDemo} title="A board showing every component, made from a small made-up project. No model call.">
-          Load the demo board
-        </button>
-      )}
-      {boards.length > 0 && <div className="menu-divider" />}
+      {boards.length === 0 && <p className="panel-note" style={{ padding: 'var(--s-2) var(--s-3)' }}>No boards yet. Make one from New.</p>}
       {boards.map(b => (
         <button key={b.id} className="menu-item" role="menuitem" aria-current={b.id === currentId} onClick={() => onOpen(b.id)}>
           <span>{b.name}</span>
@@ -71,6 +63,50 @@ export function BoardMenu({
           </button>
         </>
       )}
+    </div>
+  )
+}
+
+/** Everything that makes a new board, in one place. */
+export function NewMenu({
+  trigger,
+  onExplain,
+  onPlan,
+  onBlank,
+  onDemo,
+  onClose
+}: {
+  trigger?: RefObject<HTMLElement | null>
+  onExplain: () => void
+  onPlan: () => void
+  onBlank: () => void
+  onDemo: () => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useDismiss(ref, trigger, onClose)
+  const pick = (act: () => void) => () => {
+    onClose()
+    act()
+  }
+  return (
+    <div className="menu" ref={ref} role="menu" style={{ top: 48, right: 12, minWidth: 260 }}>
+      <button className="menu-item" role="menuitem" onClick={pick(onExplain)}>
+        <span>Explain a change…</span>
+        <small>From a PR link, a branch or a commit range</small>
+      </button>
+      <button className="menu-item" role="menuitem" onClick={pick(onPlan)}>
+        <span>Board from a plan…</span>
+        <small>Claude lays a plan out as a route, columns or a map</small>
+      </button>
+      <button className="menu-item" role="menuitem" onClick={pick(onBlank)}>
+        <span>Blank board</span>
+      </button>
+      <div className="menu-divider" />
+      <button className="menu-item" role="menuitem" onClick={pick(onDemo)}>
+        <span>Load the demo board</span>
+        <small>Every component on a made-up project, no model call</small>
+      </button>
     </div>
   )
 }

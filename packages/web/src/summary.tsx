@@ -2,6 +2,7 @@ import { HEAT_TITLE, OPTIONS_TITLE, RISK_TITLE, TIMELINE_TITLE, areaStats, episo
 import type { Item } from '../../core/src/types.ts'
 import type { Work } from './api.ts'
 import { scopeChips } from './changes.tsx'
+import { Switch } from './switch.tsx'
 
 type Card = Extract<Item, { kind: 'card' }>
 
@@ -74,6 +75,12 @@ export function SummaryPanel({
           ))}
         </dl>
       )}
+      <Switch
+        on={readiness}
+        onChange={onReadiness}
+        label={readiness ? 'Readiness is on' : 'Readiness is off'}
+        note={readiness ? 'Scores and marks show on the board and in the brief. The Readiness tab has your tests.' : 'The board and the brief only explain. Turn it on to test yourself.'}
+      />
       <div className="proposal-actions">
         <button className="btn" data-variant="primary" onClick={onOpenBrief} title="One page with the diagrams, decisions, risks and diffs">
           Open the brief
@@ -87,17 +94,6 @@ export function SummaryPanel({
           ))}
         </nav>
       )}
-      <label className="switch-row">
-        <input type="checkbox" role="switch" checked={readiness} onChange={e => onReadiness(e.target.checked)} />
-        <span>
-          <strong>Readiness</strong>
-          <span className="panel-note">
-            {readiness
-              ? 'On: a score, defended / shaky / can\'t explain marks on the board and in the brief, and tests.'
-              : 'Off: the board and the brief only explain. Turn it on to test yourself and track how well you can explain this change.'}
-          </span>
-        </span>
-      </label>
     </>
   )
 }

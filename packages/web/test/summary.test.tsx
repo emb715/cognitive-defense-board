@@ -46,7 +46,7 @@ describe('the Summary tab', () => {
     expect(onOpenBrief).toHaveBeenCalled()
     expect(onFocus).toHaveBeenCalledWith('g2')
     expect(onReadiness).toHaveBeenCalledWith(true)
-    expect(screen.getByText(/Off: the board and the brief only explain/)).toBeTruthy()
+    expect(screen.getByText("Readiness is off")).toBeTruthy()
   })
 
   test('with readiness off the board shows no marks and no study cards', () => {

@@ -8,12 +8,13 @@
  *                  .note (a sticky: note or action item), .card (a delivered result),
  *                  .frame (a group), .board-text, .proposal (one change awaiting review),
  *                  .toast, .empty,
+ *                  .panel-dock and .panel-resize (the side panel's width and its drag handle),
  *                  .tabs (switch between panel views), .meter (a 0–100 score), .record (one piece of
  *                  evidence in a timeline), .cite-set (a card's citations), .cite-preview (what a citation
  *                  points to, on hover or focus), .status-edge (defended /
  *                  shaky / can't explain on a card), .job-strip (background work), .form-row,
  *                  .question and .grade (a test question), .scorecard and .more (Readiness),
- *                  .summary, .figures, .section-list and .switch-row (the Summary tab), .test-head,
+ *                  .summary, .figures and .section-list (the Summary tab), .switch (an on/off control), .test-head,
  *                  .closed-book (hides answers while testing),
  *                  .edge-label (an arrow's label, with the sources that back it),
  *                  .card-figure (a card drawn as a diagram: .diagram for parts and flows, .sequence for lifelines,
@@ -196,8 +197,14 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 }
 .bar[data-floating] > * { flex: none; }
 
+/* The panel and its resize handle: the dock holds the width (set inline, dragged from the left edge). */
+.panel-dock { position: relative; display: flex; min-height: 0; }
+.panel-resize { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; z-index: 6; cursor: col-resize; touch-action: none; }
+.panel-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background 120ms; }
+.panel-resize:hover::after, .panel-resize:focus-visible::after { background: var(--accent); }
+.panel-resize:focus-visible { outline: none; }
 .panel {
-  width: 340px; overflow-y: auto;
+  flex: 1; min-width: 0; overflow-y: auto;
   background: var(--surface); border-left: 1px solid var(--line);
   padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3);
 }
@@ -556,9 +563,14 @@ button.thread-anchor:hover { color: var(--accent); }
 .figures dt { font-size: var(--text-xs); color: var(--ink-3); }
 .figures dd { margin: 0; font-size: var(--text-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
 .section-list { display: flex; flex-direction: column; }
-.switch-row { display: flex; align-items: flex-start; gap: var(--s-2); padding-top: var(--s-3); border-top: 1px solid var(--line); cursor: pointer; }
-.switch-row > input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
-.switch-row > span { display: flex; flex-direction: column; gap: 2px; }
+.switch { display: flex; align-items: flex-start; gap: var(--s-3); width: 100%; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.switch:hover { border-color: var(--accent); }
+.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch-track { flex: none; position: relative; width: 40px; height: 22px; margin-top: 1px; border-radius: 999px; background: var(--line); transition: background 150ms; }
+.switch-thumb { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-1); transition: transform 150ms; }
+.switch[aria-checked='true'] .switch-track { background: var(--accent); }
+.switch[aria-checked='true'] .switch-thumb { transform: translateX(18px); }
+.switch-text { display: flex; flex-direction: column; gap: 2px; }
 /* Test mode's header: where you are, and the way out. */
 .test-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s-2); }
 
