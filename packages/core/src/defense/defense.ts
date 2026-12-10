@@ -270,9 +270,25 @@ export class DefenseStore {
     this.db.prepare(`update meta set value = cast(value as integer) + 1 where key = 'clock'`).run()
   }
 
+  /** Whether readiness is tracked for a change: scores and marks show only then. */
+  enabled(changeId: string): boolean {
+    const row = this.db.prepare(`select enabled from readiness where change = ?`).get(changeId) as { enabled: number } | undefined
+    if (row) return row.enabled === 1
+    return Boolean(this.db.prepare(`select 1 from drills where change = ? limit 1`).get(changeId))
+  }
+
+  setEnabled(changeId: string, on: boolean): void {
+    this.db
+      .prepare(`insert into readiness (change, enabled, at) values (?, ?, ?) on conflict (change) do update set enabled = excluded.enabled, at = excluded.at`)
+      .run(changeId, on ? 1 : 0, Date.now())
+    this.tick()
+  }
+
   start(changeId: string, board: Board, count = 6): Drill {
     const questions = makeQuestions(board, count)
     if (questions.length === 0) throw new InvalidChange('This board has nothing to drill on yet. Build the "What happened" board first.')
+    // Taking a test turns readiness on.
+    this.setEnabled(changeId, true)
     const id = uid('d')
     this.db.prepare(`insert into drills (id, change, board, started_at, questions) values (?, ?, ?, ?, ?)`).run(id, changeId, board.id, Date.now(), JSON.stringify(questions))
     this.tick()

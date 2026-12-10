@@ -11,7 +11,8 @@
  *                  .tabs (switch between panel views), .meter (a 0–100 score), .record (one piece of
  *                  evidence in a timeline), .cite-set (a card's citations), .status-edge (defended /
  *                  shaky / can't explain on a card), .job-strip (background work), .form-row,
- *                  .question and .grade (a test question), .scorecard and .more (Readiness), .test-head,
+ *                  .question and .grade (a test question), .scorecard and .more (Readiness),
+ *                  .summary, .figures, .section-list and .switch-row (the Summary tab), .test-head,
  *                  .closed-book (hides answers while testing),
  *                  .edge-label (an arrow's label, with the sources that back it),
  *                  .card-figure (a card drawn as a diagram: .diagram for parts and flows, .sequence for lifelines,
@@ -394,6 +395,17 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 .more { border-top: 1px solid var(--line); padding-top: var(--s-2); }
 .more > summary { cursor: pointer; font-size: var(--text-sm); color: var(--ink-2); font-weight: 600; }
 .more-body { display: flex; flex-direction: column; gap: var(--s-3); padding-top: var(--s-3); }
+/* Summary: what a change is, its size in figures, a way into each section, and the readiness switch. */
+.summary { display: flex; flex-direction: column; gap: var(--s-2); }
+.summary-text { margin: 0; font-size: var(--text-sm); color: var(--ink-2); line-height: 1.55; }
+.figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2) var(--s-3); margin: 0; }
+.figures div { display: flex; flex-direction: column-reverse; }
+.figures dt { font-size: var(--text-xs); color: var(--ink-3); }
+.figures dd { margin: 0; font-size: var(--text-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.section-list { display: flex; flex-direction: column; }
+.switch-row { display: flex; align-items: flex-start; gap: var(--s-2); padding-top: var(--s-3); border-top: 1px solid var(--line); cursor: pointer; }
+.switch-row > input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+.switch-row > span { display: flex; flex-direction: column; gap: 2px; }
 /* Test mode's header: where you are, and the way out. */
 .test-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s-2); }
 

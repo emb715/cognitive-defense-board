@@ -112,8 +112,9 @@ function decisionLog(key: AnswerKey): string {
   }<h3 class="sub">Each decision</h3>`
 }
 
-function sectionHead(s: AnswerSection, n: number): string {
-  return `<header class="q-head"><span class="q-num">${n}</span><h2>${esc(s.ask)}</h2><span class="status ${s.status}">${s.available ? STATUS[s.status] : 'Not on the board'}</span>${s.asked ? `<span class="muted">${pct(s.score)} over ${s.asked} answer${s.asked === 1 ? '' : 's'}</span>` : ''}</header>
+function sectionHead(s: AnswerSection, n: number, tracking = true): string {
+  const standing = tracking ? `<span class="status ${s.status}">${s.available ? STATUS[s.status] : 'Not on the board'}</span>${s.asked ? `<span class="muted">${pct(s.score)} over ${s.asked} answer${s.asked === 1 ? '' : 's'}</span>` : ''}` : ''
+  return `<header class="q-head"><span class="q-num">${n}</span><h2>${esc(s.ask)}</h2>${standing}</header>
 <p class="rubric"><span>A confident answer names</span> ${esc(s.names)}. <span class="flag">Red flag:</span> ${esc(s.redFlag)}.</p>`
 }
 
@@ -189,7 +190,7 @@ function section(s: AnswerSection, n: number, key: AnswerKey): string {
       invariants.length ? `<h3 class="sub">What it relies on</h3>${table(invariants, [['Invariant', i => `<strong>${esc(i.title)}</strong>`], ['Relies on', f('Relies on')], ['Breaks if', f('Breaks if')]])}` : ''
     }`
   }
-  return `<section class="question" id="${s.kind}">${sectionHead(s, n)}${body}</section>`
+  return `<section class="question" id="${s.kind}">${sectionHead(s, n, key.tracking)}${body}</section>`
 }
 
 // --- charts --------------------------------------------------------------------------------------
@@ -269,6 +270,12 @@ function study(key: AnswerKey): string {
 }
 
 function scorecard(key: AnswerKey): string {
+  // Without readiness the hero only lists the five questions, as a way in to each section.
+  if (!key.tracking) {
+    return `<ol class="scorecard">${key.five
+      .map((s, i) => `<li class="${s.available ? 'unasked' : 'na'}"><a href="#${s.kind}"><span class="q-num">${i + 1}</span><span class="ask">${esc(s.ask)}</span></a></li>`)
+      .join('')}</ol>`
+  }
   const defended = key.five.filter(s => s.status === 'defended').length
   const r = 54
   const c = 2 * Math.PI * r
@@ -278,7 +285,27 @@ function scorecard(key: AnswerKey): string {
     .join('')}</ol>`
 }
 
-export function toBriefHtml(key: AnswerKey): string {
+/**
+ * The key a brief is drawn from. Without readiness it is a plain explainer: no answers, no grades,
+ * no re-read list or test history (the board's answers stay, they are the explanation).
+ */
+function shown(key: AnswerKey): AnswerKey {
+  if (key.tracking) return key
+  const plain = (i: AnswerItem): AnswerItem => ({ ...i, latest: undefined, prompt: undefined, status: undefined })
+  return {
+    ...key,
+    five: key.five.map(s => ({ ...s, items: s.items.map(plain) })),
+    sequences: key.sequences.map(q => ({ ...q, question: undefined, latest: undefined })),
+    impact: key.impact.map(plain),
+    risks: key.risks.map(plain),
+    plan: key.plan.map(plain),
+    study: { items: [], studied: 0 },
+    drills: []
+  }
+}
+
+export function toBriefHtml(input: AnswerKey): string {
+  const key = shown(input)
   const scope = [
     key.change.scope.prs?.length ? `PRs ${key.change.scope.prs.map(n => `#${n}`).join(' ')}` : '',
     key.change.scope.branch ? `branch ${key.change.scope.branch.name}` : '',
@@ -319,7 +346,7 @@ ${scorecard(key)}
 <p class="bar-note">The whiteboard test: anyone can pull you aside and ask you to explain this. What counts is the reasons: the shape on one diagram, each decision and why it won, the trust boundaries, the failure modes and how you would notice them. Not recall.</p>
 ${key.five.map((s, i) => section(s, i + 1, key)).join('\n')}
 ${rest}
-<footer><p class="muted">${key.drills.length} drill${key.drills.length === 1 ? '' : 's'}${key.drills.length ? `, latest ${day(key.drills[0]!.startedAt)}` : ''}. Every claim links to its evidence; anything with none says “inferred”. Made by Cognitive Defense Board.</p></footer>
+<footer><p class="muted">${key.tracking ? `${key.drills.length} test${key.drills.length === 1 ? '' : 's'}${key.drills.length ? `, latest ${day(key.drills[0]!.startedAt)}` : ''}. ` : ''}Every claim links to its evidence; anything with none says “inferred”. Made by Cognitive Defense Board.</p></footer>
 </main>
 </body>
 </html>
@@ -327,13 +354,14 @@ ${rest}
 }
 
 /** The same brief as Markdown, answers included, for pasting into a doc or a PR. */
-export function toBriefMarkdown(key: AnswerKey): string {
+export function toBriefMarkdown(input: AnswerKey): string {
+  const key = shown(input)
   const link = (c: Cited) => (c.href?.startsWith('https://') ? `[${c.label}](${c.href})` : `\`${c.label}\``)
   const cl = (list: Cited[], inferred: boolean) => (inferred ? ' _(inferred)_' : list.length ? ` (${list.slice(0, 3).map(link).join(', ')})` : '')
   const your = (i: AnswerItem) =>
     i.latest ? `\n  - _Your answer (${STATUS[i.latest.grade.verdict]}, ${pct(i.latest.grade.score)}):_ ${i.latest.answer.replace(/\n/g, ' ')}${i.latest.grade.missed.length ? `\n  - _Missed:_ ${i.latest.grade.missed.join('; ')}` : ''}` : ''
-  const out = [`# Defense brief: ${key.change.name}`, '', `**Readiness ${key.readiness}%** · ${key.five.filter(s => s.status === 'defended').length} of 5 defended`, '', key.summary.text + cl(key.summary.evidence, !key.summary.evidence.length), '']
-  out.push('| Question | Status |', '|---|---|', ...key.five.map(s => `| ${s.ask} | ${s.available ? STATUS[s.status] : 'Not on the board'} |`), '')
+  const out = [`# Defense brief: ${key.change.name}`, '', ...(key.tracking ? [`**Readiness ${key.readiness}%** · ${key.five.filter(s => s.status === 'defended').length} of 5 defended`, ''] : []), key.summary.text + cl(key.summary.evidence, !key.summary.evidence.length), '']
+  if (key.tracking) out.push('| Question | Status |', '|---|---|', ...key.five.map(s => `| ${s.ask} | ${s.available ? STATUS[s.status] : 'Not on the board'} |`), '')
   key.five.forEach((s, n) => {
     out.push(`## ${n + 1}. ${s.ask}`, '', `_A confident answer names ${s.names}. Red flag: ${s.redFlag}._`, '')
     if (s.kind === 'why_not' && key.requirements.length) {

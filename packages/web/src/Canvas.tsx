@@ -17,7 +17,7 @@ import type { Change, Item, NoteColor } from '../../core/src/types.ts'
 import { NOTE_COLORS } from '../../core/src/types.ts'
 import type { BoardView, CitationInfo } from './api.ts'
 import { Icon } from './icons.tsx'
-import { bounds, boxOfNode, CLIP_PREFIX, copySelection, groupAt, itemPosition, pasteChanges, shortId, toEdges, toNodes } from './model.ts'
+import { withoutStandings, bounds, boxOfNode, CLIP_PREFIX, copySelection, groupAt, itemPosition, pasteChanges, shortId, toEdges, toNodes } from './model.ts'
 import { HEAT_TITLE, IMPACT_TITLE, TIMELINE_TITLE } from '../../core/src/diagrams.ts'
 import { flowDiagrams, heatFor, impactFor, timelineFor } from './diagrams.tsx'
 import { edgeTypes } from './edges.tsx'
@@ -35,6 +35,10 @@ type Props = {
   citations: Record<string, CitationInfo>
   busy: Set<string>
   closedBook: boolean
+  /** Readiness tracked: show defended / shaky marks and study cards. Off, the board only explains. */
+  standings: boolean
+  /** Move the view to this item; `n` changes to ask again for the same one. */
+  focus?: { id: string; n: number } | null
   onHand: (id: string) => void
   onAsk: (ids: string[]) => void
   openCitation: (info: CitationInfo) => void
@@ -52,7 +56,7 @@ const SWATCH: Record<NoteColor, string> = {
   purple: 'var(--note-purple)'
 }
 
-export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, closedBook, onHand, onAsk, openCitation }: Props) {
+export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, closedBook, standings, focus, onHand, onAsk, openCitation }: Props) {
   const flow = useReactFlow()
   // The minimap is off unless asked for; the choice is remembered on this device.
   const [minimap, setMinimap] = useState(() => localStorage.getItem('cdb.minimap') === 'on')
@@ -66,10 +70,14 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
    * text. Then it is written once, so it is one undo step; left empty, nothing was written to undo or redo.
    */
   const [draft, setDraft] = useState<Item | null>(null)
-  const items = useMemo(
-    () => (draft && !view.board.items.some(i => i.id === draft.id) ? [...view.board.items, draft] : view.board.items),
-    [view.board.items, draft]
-  )
+  const items = useMemo(() => {
+    const all = draft && !view.board.items.some(i => i.id === draft.id) ? [...view.board.items, draft] : view.board.items
+    return standings ? all : withoutStandings(all)
+  }, [view.board.items, draft, standings])
+  // Asked from outside (the Summary tab's section list): bring that item into view.
+  useEffect(() => {
+    if (focus) void flow.fitView({ nodes: [{ id: focus.id }], padding: 0.15, maxZoom: 1, duration: 300 })
+  }, [focus, flow])
   const itemMap = useMemo(() => new Map(items.map(item => [item.id, item])), [items])
   const diagrams = useMemo(() => flowDiagrams(items), [items])
   const impact = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'impact' && i.title === IMPACT_TITLE).map(i => [i.id, impactFor(items, i)])), [items])

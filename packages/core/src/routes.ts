@@ -50,6 +50,7 @@ function defenseState(s: Services, changeId: string) {
   const standings = board ? s.defense.standings(changeId, board) : []
   const questions = board ? s.defense.questionStandings(changeId, board) : []
   return {
+    enabled: s.defense.enabled(changeId),
     standings,
     questions,
     readiness: DefenseStore.readiness(standings, questions),
@@ -127,6 +128,12 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
       }
     }
     if (b === 'defense' && method === 'GET') return defenseState(s, id)
+    if (b === 'readiness' && method === 'POST') {
+      s.evidence.change(id)
+      const input = await r.body()
+      s.defense.setEnabled(id, input.enabled === true)
+      return defenseState(s, id)
+    }
     if (b === 'drills' && method === 'POST') {
       const change = s.evidence.change(id)
       if (!change.board) throw new InvalidChange('Build the "What happened" board first: the drill asks about it.')

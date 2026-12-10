@@ -16,6 +16,7 @@ const drill = (answered: string[]): DrillView => ({
   answers: answered.map(q => ({ question: q, answer: 'x', grade: { score: 0.9, verdict: 'defended', covered: [], missed: [], wrong: [], feedback: 'ok', study: [] } as never, at: 1 }))
 })
 const state = (drills: DefenseState['drills'] = []): DefenseState => ({
+  enabled: true,
   standings: [{ area: 'server/core', status: 'shaky' } as never],
   questions: [{ kind: 'why_not', ask: 'Why X and not Y?', status: 'shaky', available: true } as never],
   readiness: 40,

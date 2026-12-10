@@ -97,6 +97,7 @@ describe('the answer key', () => {
 describe('the brief', () => {
   test('one self-contained page: every question, the answers, quotes, charts and the re-read list', () => {
     const { evidence, defense, change, board } = setup()
+    defense.setEnabled(change.id, true)
     const html = toBriefHtml(answerKey(evidence, defense, change, board))
     assert.match(html, /^<!doctype html>/)
     assert.ok(!/<script/i.test(html), 'no scripts')
@@ -124,6 +125,7 @@ describe('the brief', () => {
 
   test('the Markdown brief carries the answers too', () => {
     const { evidence, defense, change, board } = setup()
+    defense.setEnabled(change.id, true)
     const md = toBriefMarkdown(answerKey(evidence, defense, change, board))
     assert.match(md, /^# Defense brief: Quests <beta>/)
     assert.match(md, /## 1\. How does it work\?/)
@@ -131,5 +133,24 @@ describe('the brief', () => {
     assert.match(md, /- \*\*Local time\*\* \*\*Red flag: the agent picked it\.\*\* _\(inferred\)_/)
     assert.match(md, /> You: Use the existing table/)
     assert.match(md, /- \[ \] \[#298\]\(https:\/\/github\.com\/o\/r\/pull\/298\)/)
+  })
+
+  test('with readiness off the brief only explains: no score, grades, re-read list or test history', () => {
+    const { evidence, defense, change, board } = setup()
+    assert.equal(defense.enabled(change.id), false, 'off until turned on or tested')
+    const key = answerKey(evidence, defense, change, board)
+    assert.equal(key.tracking, false)
+    const html = toBriefHtml(key)
+    assert.ok(!/class="ring"/.test(html), 'no readiness ring')
+    assert.ok(!/id="study"/.test(html), 'no re-read list')
+    assert.ok(!/Your answer/.test(html), 'no answers of yours')
+    assert.ok(!/Not asked yet|Can.t explain|Defended/i.test(html.replace(/<style>[\s\S]*?<\/style>/, '')), 'no standings')
+    assert.ok(!/drills?,|tests?,/.test(html), 'no test history in the footer')
+    assert.match(html, /<h3>Reuse &lt;tables&gt;<\/h3>/, 'the explanation stays')
+    assert.match(html, /Red flag: the agent picked it/, 'whose reason a decision was is part of the explanation')
+    const md = toBriefMarkdown(key)
+    assert.ok(!/Readiness|\| Question \| Status \||Re-read/.test(md))
+    defense.setEnabled(change.id, true)
+    assert.match(toBriefHtml(answerKey(evidence, defense, change, board)), /class="ring"/, 'turning it on brings them back')
   })
 })

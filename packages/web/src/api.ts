@@ -13,7 +13,7 @@ export type CitationInfo = Citation & { title: string; kind: string; source: str
 export type TimelineRecord = EvidenceRecord & { citation: Citation; redactions: number }
 export type DrillQuestion = Pick<Question, 'id' | 'kind' | 'area' | 'prompt' | 'card'> & Partial<Pick<Question, 'expected' | 'evidence'>>
 export type DrillView = { id: string; change: string; board: string; startedAt: number; finishedAt: number | null; readiness: number | null; questions: DrillQuestion[]; answers: Array<{ question: string; answer: string; grade: Grade; at: number }> }
-export type DefenseState = { standings: AreaStanding[]; questions: QuestionStanding[]; readiness: number; drills: Array<{ id: string; startedAt: number; finishedAt: number | null; readiness: number | null; questions: number; answered: number }> }
+export type DefenseState = { enabled: boolean; standings: AreaStanding[]; questions: QuestionStanding[]; readiness: number; drills: Array<{ id: string; startedAt: number; finishedAt: number | null; readiness: number | null; questions: number; answered: number }> }
 export type SessionSummary = { sessionId: string; title: string; gitBranch?: string; cwd?: string; startedAt: number; endedAt: number; messages: number }
 
 export type History = { canUndo: boolean; canRedo: boolean }
@@ -108,6 +108,7 @@ export const api = {
 
   // Defense
   defense: (changeId: string) => call<DefenseState>(`/changes/${changeId}/defense`),
+  setReadiness: (changeId: string, enabled: boolean) => post<DefenseState>(`/changes/${changeId}/readiness`, { enabled }),
   answers: (changeId: string) => call<{ answers: AnswerKey }>(`/changes/${changeId}/answers`).then(r => r.answers),
   briefPage: (changeId: string) => call<{ page: string }>(`/changes/${changeId}/brief?format=html&view=1`).then(r => r.page),
   studied: (changeId: string, records: string[]) => post<{ marked: number }>(`/changes/${changeId}/studied`, { records }),

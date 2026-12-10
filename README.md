@@ -115,12 +115,18 @@ snapshots agents read.
    together" arrow the commits both areas share, a flow in "How it works" what the model rested it
    on. On the canvas the label says how many sources back it; select the arrow to open them.
 
-## Readiness and test mode
+## Summary, readiness and test mode
 
-A "What happened" board opens in study mode: everything readable, nothing hidden. **Panel →
-Readiness** shows where you stand at a glance (readiness, the five questions, the top things to
-re-read) with two actions: **Test yourself** and **Open the brief**. Question count, areas, the
-brief download and past tests sit under **More**.
+A "What happened" board opens on the **Summary** tab: the change in short, its scope, its size in
+figures (areas, files, lines, commits, decisions, walk-throughs, risks), **Open the brief**, and the
+board's sections, each a click away.
+
+**Readiness** is a switch at the bottom of the Summary tab, per change and off by default. Off, the
+board and the brief only explain: no score, no defended / shaky / can't-explain marks, no study cards,
+no answers of yours. On (or as soon as you take a test), a **Readiness** tab shows where you stand at
+a glance (readiness, the five questions, the top things to re-read) with **Test yourself** and **Open
+the brief**; question count, areas, the brief download and past tests sit under **More**. Turning it
+off hides all of it again without deleting anything.
 
 **Test yourself** (in the panel or the top bar) turns test mode on: the board's answers are hidden
 and Claude plays a tough reviewer, asking the five questions first, then data flows, why a file is

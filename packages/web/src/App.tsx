@@ -6,6 +6,7 @@ import { Canvas } from './Canvas.tsx'
 import { BriefPage } from './brief.tsx'
 import { ChangePage, ChangesList, NewChangeDialog } from './changes.tsx'
 import { DefensePanel } from './defense.tsx'
+import { SummaryPanel } from './summary.tsx'
 import { Icon } from './icons.tsx'
 import { JobStrip } from './jobs.tsx'
 import { AskDialog, BoardMenu, PlanDialog, ProposalsPanel } from './Panels.tsx'
@@ -37,7 +38,11 @@ export function App() {
   const [planOpen, setPlanOpen] = useState(false)
   const [changeOpen, setChangeOpen] = useState(false)
   const [ask, setAsk] = useState<string[] | null>(null)
-  const [panel, setPanel] = useState<'suggestions' | 'defense' | null>('suggestions')
+  const [panel, setPanel] = useState<'summary' | 'suggestions' | 'defense' | null>('suggestions')
+  /** Readiness tracked for the linked change: grades show only when it is on. */
+  const [readiness, setReadinessState] = useState(false)
+  /** Sections the Summary tab asked the canvas to show. */
+  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
   /** Test mode: on only when you ask for it. While on, the board's answers are hidden. */
   const [testing, setTesting] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -95,8 +100,34 @@ export function App() {
   useEffect(() => watchChanges(() => busy.current === 0 && void refresh()), [refresh])
   useEffect(() => {
     setTesting(false)
-    setPanel(p => (p === 'defense' ? 'suggestions' : p))
+    setPanel(p => (p === 'defense' || p === 'summary' ? 'suggestions' : p))
   }, [boardId])
+  // Whether the linked change tracks readiness; follows the page's refreshes.
+  useEffect(() => {
+    if (!linked) return setReadinessState(false)
+    let live = true
+    void api.defense(linked.id).then(s => live && setReadinessState(s.enabled), () => {})
+    return () => {
+      live = false
+    }
+  }, [linked, refreshKey])
+  const changeReadiness = useCallback(
+    async (on: boolean) => {
+      if (!linked) return
+      setReadinessState(on)
+      if (!on) {
+        setTesting(false)
+        setPanel(p => (p === 'defense' ? 'summary' : p))
+      }
+      try {
+        await api.setReadiness(linked.id, on)
+      } catch (e) {
+        setReadinessState(!on)
+        fail(e instanceof Error ? e.message : String(e))
+      }
+    },
+    [linked, fail]
+  )
   // Esc leaves test mode from anywhere on the page.
   useEffect(() => {
     if (!testing) return
@@ -111,7 +142,7 @@ export function App() {
     if (!boardId || !view || view.board.id !== boardId || openedOn.current === boardId) return
     openedOn.current = boardId
     const waiting = view.proposals.some(p => p.items.some(i => i.state === 'pending'))
-    if (linked && !waiting) setPanel(p => (p === null ? p : 'defense'))
+    if (linked && !waiting) setPanel(p => (p === null ? p : 'summary'))
   }, [boardId, view, linked])
 
   /** Run one API call that returns the board, and show what came back. */
@@ -291,14 +322,18 @@ export function App() {
                 aria-pressed={testing}
                 title={testing ? 'Stop testing (Esc). Answers so far are kept' : "Hide the board's answers and answer questions from memory"}
                 onClick={() => {
-                  if (!testing) setPanel('defense')
+                  if (!testing) {
+                    // Testing is how readiness gets tracked: turn it on with the first test.
+                    if (!readiness) void changeReadiness(true)
+                    setPanel('defense')
+                  }
                   setTesting(t => !t)
                 }}
               >
                 {testing ? 'Stop testing' : 'Test yourself'}
               </button>
             )}
-            <button className="btn" aria-pressed={panel !== null} onClick={() => setPanel(p => (p ? null : linked ? 'defense' : 'suggestions'))}>
+            <button className="btn" aria-pressed={panel !== null} onClick={() => setPanel(p => (p ? null : linked ? 'summary' : 'suggestions'))}>
               <Icon name="inbox" /> Panel{pending ? <span className="chip" data-tone="accent">{pending}</span> : null}
             </button>
           </>
@@ -340,6 +375,8 @@ export function App() {
                   citations={citations}
                   busy={busyItems}
                   closedBook={testing}
+                  standings={readiness}
+                  focus={focus}
                   onHand={onHand}
                   onAsk={ids => setAsk(ids)}
                   openCitation={openCitation}
@@ -350,13 +387,25 @@ export function App() {
               <aside className="panel" aria-label="Side panel">
                 {linked && (
                   <div className="tabs" role="tablist">
-                    <button className="tab" role="tab" aria-selected={panel === 'defense'} onClick={() => setPanel('defense')}>Readiness</button>
+                    <button className="tab" role="tab" aria-selected={panel === 'summary'} onClick={() => setPanel('summary')}>Summary</button>
+                    {readiness && (
+                      <button className="tab" role="tab" aria-selected={panel === 'defense'} onClick={() => setPanel('defense')}>Readiness</button>
+                    )}
                     <button className="tab" role="tab" aria-selected={panel === 'suggestions'} onClick={() => setPanel('suggestions')}>
                       Suggestions{pending ? ` (${pending})` : ''}
                     </button>
                   </div>
                 )}
-                {panel === 'defense' && linked ? (
+                {panel === 'summary' && linked ? (
+                  <SummaryPanel
+                    items={view.board.items}
+                    change={linked}
+                    readiness={readiness}
+                    onReadiness={on => void changeReadiness(on)}
+                    onOpenBrief={() => go({ kind: 'brief', id: linked.id })}
+                    onFocus={id => setFocus(f => ({ id, n: (f?.n ?? 0) + 1 }))}
+                  />
+                ) : panel === 'defense' && linked && readiness ? (
                   <DefensePanel
                     changeId={linked.id}
                     refreshKey={refreshKey}

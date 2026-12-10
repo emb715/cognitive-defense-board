@@ -166,3 +166,10 @@ export function pasteChanges(clip: Item[], offset: { x: number; y: number }, new
 }
 
 export const shortId = () => `i_${Math.random().toString(36).slice(2, 12)}`
+
+/** Readiness off: the board only explains, so no defended / shaky marks and no study cards. */
+export function withoutStandings(items: Item[]): Item[] {
+  return items
+    .filter(i => !(i.kind === 'card' && i.role === 'study') && !(i.kind === 'group' && i.title === 'Study cards'))
+    .map(i => (i.kind === 'card' && i.status ? { ...i, status: undefined } : i))
+}

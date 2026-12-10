@@ -39,6 +39,8 @@ export type RequirementView = { id: string; by: string; text: string; evidence: 
 export type Diagram = { parts: Array<{ id: string; name: string; does: string }>; flows: Array<{ from: string; to: string; label: string; evidence: Cited[] }>; summary: string; evidence: Cited[] }
 
 export type AnswerKey = {
+  /** Readiness tracked for this change: without it the brief is a plain explainer, with no grades. */
+  tracking: boolean
   change: Pick<Change, 'id' | 'name' | 'scope' | 'collectedAt'>
   board: string
   readiness: number
@@ -202,6 +204,7 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
   return {
     change: { id: change.id, name: change.name, scope: change.scope, collectedAt: change.collectedAt },
     board: board.id,
+    tracking: defense.enabled(change.id),
     readiness: DefenseStore.readiness(defense.standings(change.id, board), standings),
     summary: { text: summary?.body ?? '', evidence: citeAll(summary?.evidence) },
     diagram,

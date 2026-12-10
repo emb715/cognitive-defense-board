@@ -148,6 +148,14 @@ create table if not exists stacks (
   board text not null
 );
 
+-- Readiness tracking per change: off until the person turns it on (or takes a test). With no row,
+-- a change that already has tests counts as on.
+create table if not exists readiness (
+  change text primary key references changes(id) on delete cascade,
+  enabled integer not null,
+  at integer not null
+);
+
 create table if not exists proposal_items (
   id text primary key,
   proposal text not null references proposals(id) on delete cascade,
