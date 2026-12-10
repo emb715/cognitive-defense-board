@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import type { CitationInfo } from './api.ts'
+import type { Term } from '../../core/src/glossary.ts'
 
 /**
  * A citation's preview: hover or focus a citation chip (on a card, an arrow's sources, a sequence
@@ -8,12 +9,13 @@ import type { CitationInfo } from './api.ts'
  * opens it. One layer per canvas draws it; chips only say when to show and hide.
  *
  * Shows only what the board already holds (the citation's title and excerpt) and never in test
- * mode: an anchor inside `.closed-book` gets no preview.
+ * mode: an anchor inside `.closed-book` gets no preview. A glossary term uses the same popover for
+ * its meaning.
  */
 
 export type Preview = {
   /** What the record is, as a word on the popover. */
-  kind: 'code' | 'commit' | 'comment' | 'said' | 'record'
+  kind: 'code' | 'commit' | 'comment' | 'said' | 'record' | 'term'
   /** The first line: file:line, short sha and subject, who said it. */
   heading: string
   /** A second line: who and when. */
@@ -83,9 +85,12 @@ export function previewOf(c: CitationInfo): Preview {
   return { kind: 'record', heading: c.title || c.label, meta: day(c.at), body: text.trim() ? trimProse(text) : undefined, mono: false, footer }
 }
 
+/** What a glossary term's popover says: the term and its meaning here. */
+export const termPreview = (t: Term): Preview => ({ kind: 'term', heading: t.term, body: t.meaning, mono: false, footer: 'From the glossary' })
+
 // --- which chip is showing -----------------------------------------------------------------------
 
-type Shown = { info: CitationInfo; anchor: Element } | null
+type Shown = { preview: Preview; anchor: Element } | null
 
 /** How long the pointer rests on a chip before its preview shows. */
 export const PREVIEW_DELAY = 300
@@ -116,21 +121,30 @@ export function hidePreview() {
   if (shown) set(null)
 }
 
-function schedule(info: CitationInfo, anchor: Element) {
+function schedule(preview: () => Preview, anchor: Element) {
   clearTimeout(timer)
   if (testing(anchor)) return
   timer = setTimeout(() => {
     timer = undefined
-    if (anchor.isConnected && !testing(anchor)) set({ info, anchor })
+    if (anchor.isConnected && !testing(anchor)) set({ preview: preview(), anchor })
   }, PREVIEW_DELAY)
 }
 
 /** Props that give a chip (a button, an SVG group) its preview. Spread them onto the element. */
 export function previewProps(info: CitationInfo) {
+  return showProps(() => previewOf(info))
+}
+
+/** Props that give a glossary term its meaning on hover or focus. */
+export function termProps(term: Term) {
+  return showProps(() => termPreview(term))
+}
+
+function showProps(preview: () => Preview) {
   return {
-    onMouseEnter: (e: { currentTarget: Element }) => schedule(info, e.currentTarget),
+    onMouseEnter: (e: { currentTarget: Element }) => schedule(preview, e.currentTarget),
     onMouseLeave: hidePreview,
-    onFocus: (e: { currentTarget: Element }) => schedule(info, e.currentTarget),
+    onFocus: (e: { currentTarget: Element }) => schedule(preview, e.currentTarget),
     onBlur: hidePreview,
     // A click opens the citation itself; the preview has done its job.
     onPointerDown: hidePreview
@@ -187,7 +201,7 @@ export function CitePreviewLayer({ off = false }: { off?: boolean }) {
   useEffect(() => hidePreview, [])
 
   if (off || !current || testing(current.anchor)) return null
-  const p = previewOf(current.info)
+  const p = current.preview
   return createPortal(
     <div
       ref={box}
