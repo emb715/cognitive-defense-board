@@ -91,3 +91,15 @@ node scripts/demo-video/edit.ts              # demo-full.mp4 and the five clips 
 `CDB_REPO_HOME` keeps the repository picker to the demo's own folder. The Claude Code scene replays a real
 `claude -p` run's prompt, MCP tool calls and answer (`terminal.json`: `{ prompt, tools, answer }`), from
 Claude Code pointed at the same data folder.
+
+For a voiced cut, with cross-fades between scenes and a line spoken with each caption:
+
+```bash
+brew install espeak-ng                       # once; Kokoro's model downloads on first run
+node scripts/demo-video/narrate.ts           # demo-full-voice.mp4 in $DEMO_OUT
+```
+
+The voice is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open text-to-speech model run locally
+through `uv` ([speak.py](../scripts/demo-video/speak.py)); nothing is sent anywhere. `DEMO_VOICE` picks another
+of its voices (`am_michael`, `bf_emma`, …), `DEMO_SPEED` the pace. The lines and their timings are in
+`NARRATION` in narrate.ts.
