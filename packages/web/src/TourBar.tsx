@@ -42,7 +42,7 @@ export function TourBar({ title, index, count, onPrevious, onNext, onExit }: Pro
   return (
     <div className="bar tour-bar" data-floating role="toolbar" aria-label="Guided tour">
       <div className="tour-stop" aria-live="polite">
-        <strong>{title}</strong>
+        <strong title={title}>{title}</strong>
         <span className="tour-count">
           {index + 1} of {count}
         </span>

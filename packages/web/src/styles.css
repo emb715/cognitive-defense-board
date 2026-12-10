@@ -615,10 +615,20 @@ button.thread-anchor:hover { color: var(--accent); }
 .closed-book .edge-label, .closed-book .react-flow__edge-text { filter: blur(5px); user-select: none; pointer-events: none; }
 
 /* The guided tour: where you are on it, and the way on. Floats where the board tools sit, which it replaces. */
-.tour-bar { gap: var(--s-3); }
-.tour-stop { display: flex; align-items: baseline; gap: var(--s-2); padding: 0 var(--s-2); max-width: 420px; }
+.tour-bar { gap: var(--s-3); width: min(560px, calc(100% - 2 * var(--s-4))); }
+/* Fixed width: the title takes what's left and truncates, so Previous / Next / Exit never move between stops. */
+.tour-bar > .tour-stop { display: flex; align-items: baseline; gap: var(--s-2); padding: 0 var(--s-2); flex: 1 1 auto; min-width: 0; }
+.tour-stop strong { flex: 1 1 auto; min-width: 0; }
+.tour-bar > .bar-group { flex: none; }
+/* A narrow canvas: two rows, the title on its own line and the controls on a fixed row under it. */
+@container canvas (max-width: 640px) {
+  .tour-bar { flex-wrap: wrap; row-gap: var(--s-2); }
+  .tour-bar > .tour-stop { flex-basis: 100%; }
+  .tour-bar > .bar-divider { display: none; }
+  .tour-bar > .bar-group { margin-inline: auto; }
+}
 .tour-stop strong { font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tour-count { font-size: var(--text-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tour-count { flex: none; min-width: 4.5em; text-align: right; font-size: var(--text-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Filters: pick an area or a kind, step through the matches. Floats at the top of the canvas. */
 .bar[data-floating].filter-bar { top: var(--s-4); bottom: auto; gap: var(--s-2); }
@@ -689,7 +699,7 @@ button.thread-anchor:hover { color: var(--accent); }
 .page .job-strip { position: static; max-width: none; }
 
 /* (canvas library overrides follow) ---------------------------------------------------------------------------------- */
-.canvas { position: relative; min-width: 0; min-height: 0; }
+.canvas { position: relative; min-width: 0; min-height: 0; container-type: inline-size; container-name: canvas; }
 .canvas[data-tool='pen'] .react-flow__pane { cursor: crosshair; }
 /* While touring, everything but the current stop steps back a little. */
 .canvas .react-flow__node, .canvas .react-flow__edge { transition: opacity 200ms; }
