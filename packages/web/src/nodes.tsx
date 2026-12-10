@@ -1,10 +1,10 @@
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from '@xyflow/react'
 import { createContext, useContext, useEffect, useRef, type KeyboardEvent } from 'react'
 import type { CardRole, Item } from '../../core/src/types.ts'
-import type { FlowInput } from '../../core/src/diagrams.ts'
+import type { EntityInput, FlowInput } from '../../core/src/diagrams.ts'
 import type { CitationInfo } from './api.ts'
 import { previewProps } from './cite-preview.tsx'
-import { DiffView, FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, TimelineStrip, type Episode, type HeatTile, type impactFor } from './diagrams.tsx'
+import { DataModel, DiffView, FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, StateDiagram, TimelineStrip, type Episode, type HeatTile, type impactFor } from './diagrams.tsx'
 
 /** What a node can ask the board to do. Provided once by the canvas. */
 export type NodeActions = {
@@ -27,6 +27,8 @@ export type NodeActions = {
   impactFor: (id: string) => ReturnType<typeof impactFor> | undefined
   /** The days a timeline strip card draws, if it is one. */
   timelineFor: (id: string) => Episode[] | undefined
+  /** The data structures a "Data model" card draws, if it is one. */
+  dataModelFor: (id: string) => EntityInput[] | undefined
   /** Move the view to an item. */
   focus: (id: string) => void
   /** Open comments on each item, for its badge. */
@@ -223,16 +225,16 @@ export function FrameNode({ id, data, selected }: NodeProps<ItemNode>) {
 }
 
 const ROLE_LABEL: Partial<Record<CardRole, string>> = {
-  overview: 'How it works', sequence: 'Sequence', requirement: 'Asked for', impact: 'Impact', data: 'Data structure', boundary: 'Trust boundary', failure: 'Failure mode',
+  overview: 'How it works', sequence: 'Sequence', lifecycle: 'Lifecycle', requirement: 'Asked for', impact: 'Impact', data: 'Data structure', boundary: 'Trust boundary', failure: 'Failure mode',
   area: 'Area', decision: 'Decision', invariant: 'Invariant', risk: 'Risk', loose_end: 'Loose end', follow_up: 'Follow-up',
   plan: 'Plan vs. actual', timeline: 'Timeline', summary: 'Summary', study: 'Study', answer: 'Answer', brief: 'Brief', diff: 'Before/after'
 }
 /** Findings must show their evidence; a finding with none says so. Delivered results cite inside their text. */
-const CITED_ROLES = new Set<CardRole>(['diff', 'overview', 'sequence', 'requirement', 'impact', 'data', 'boundary', 'failure', 'area', 'decision', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'summary', 'study'])
+const CITED_ROLES = new Set<CardRole>(['diff', 'overview', 'sequence', 'lifecycle', 'requirement', 'impact', 'data', 'boundary', 'failure', 'area', 'decision', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'summary', 'study'])
 const STATUS_LABEL = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" } as const
 
 export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
-  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, heatFor, impactFor, timelineFor, focus } = useActions()
+  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, heatFor, impactFor, timelineFor, dataModelFor, focus } = useActions()
   const item = data.item
   if (item.kind !== 'card') return null
   const cited = (item.evidence ?? []).map(e => citations[e]).filter((c): c is CitationInfo => Boolean(c))
@@ -266,6 +268,16 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
           <div className="card-body card-figure nowheel">
             <ImpactGraph {...impactFor(id)!} go={focus} />
             <p className="figure-text">{item.body}</p>
+          </div>
+        ) : dataModelFor(id) ? (
+          <div className="card-body card-figure nowheel">
+            <DataModel entities={dataModelFor(id)!} go={focus} />
+            <p className="figure-text">{item.body}</p>
+          </div>
+        ) : item.role === 'lifecycle' ? (
+          // A lifecycle is drawn as a state diagram; its text is what the drawing is read from.
+          <div className="card-body card-figure nowheel">
+            <StateDiagram body={item.body} evidence={item.evidence ?? []} citations={citations} open={openCitation} />
           </div>
         ) : heatFor(id) ? (
           <div className="card-body card-figure nowheel">

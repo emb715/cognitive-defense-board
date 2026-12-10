@@ -24,12 +24,12 @@ export type GroupItem = Box & { kind: 'group'; title: string; color?: NoteColor;
 export type ArrowItem = { kind: 'arrow'; from: string; to: string; label?: string; evidence?: string[] }
 /**
  * What a card is for. The "What happened" roles follow the whiteboard test's five questions:
- * how it works (overview), why X and not Y (decision), what if an actor is hostile (boundary),
+ * how it works (overview, sequence, lifecycle), why X and not Y (decision), what if an actor is hostile (boundary),
  * what data structure and why (data), where it fails (failure, invariant); plus the change map,
  * system impact, risks, plan vs. actual and timeline.
  */
 export const CARD_ROLES = [
-  'result', 'answer', 'summary', 'overview', 'sequence', 'requirement', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant',
+  'result', 'answer', 'summary', 'overview', 'sequence', 'lifecycle', 'requirement', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant',
   'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study', 'brief', 'diff'
 ] as const
 export type CardRole = (typeof CARD_ROLES)[number]

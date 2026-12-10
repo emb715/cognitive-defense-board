@@ -1,4 +1,24 @@
-import { HEAT_SHAPE, HEAT_TITLE, LANES, areaStats, episodeStats, impactStats, layoutFlow, layoutImpact, layoutTimeline, layoutSequence, layoutTreemap, parseSequence, type FlowInput } from '../../core/src/diagrams.ts'
+import {
+  DATA_MODEL_TITLE,
+  HEAT_SHAPE,
+  HEAT_TITLE,
+  LANES,
+  areaStats,
+  episodeStats,
+  impactStats,
+  layoutEntities,
+  layoutFlow,
+  layoutImpact,
+  layoutStates,
+  layoutTimeline,
+  layoutSequence,
+  layoutTreemap,
+  parseDataModel,
+  parseLifecycle,
+  parseSequence,
+  type EntityInput,
+  type FlowInput
+} from '../../core/src/diagrams.ts'
 import { splitHunks } from '../../core/src/defense/diffs.ts'
 import type { KeyboardEvent } from 'react'
 import type { Item } from '../../core/src/types.ts'
@@ -111,6 +131,132 @@ export function SequenceDiagram({ body, evidence, citations, open }: { body: str
               <line x1={st.x1} y1={st.y} x2={st.x2 + (st.x2 > st.x1 ? -4 : 4)} y2={st.y} markerEnd="url(#seq-arrow)" />
             )}
             <text x={st.textX} y={st.y - 6} textAnchor="middle">{st.text}</text>
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+/** A lifecycle card as a state diagram. A transition anchored to code previews it on hover or focus, and opens that line when clicked. */
+export function StateDiagram({ body, evidence, citations, open }: { body: string; evidence: string[]; citations: Record<string, CitationInfo>; open: (c: CitationInfo) => void }) {
+  const parsed = parseLifecycle(body)
+  if (!parsed.transitions.length) return null
+  const l = layoutStates(parsed)
+  const { w: W, h: H } = l.box
+  const codeFor = (path?: string, line?: number) => {
+    if (!path || !line) return undefined
+    const id = evidence.find(e => e.startsWith('code:') && e.endsWith(`:${path}:${line}`))
+    return id ? citations[id] : undefined
+  }
+  return (
+    <svg className="states" viewBox={`0 0 ${l.width} ${l.height}`} role="img" aria-label={`${parsed.states.length} states and ${parsed.transitions.length} transitions`}>
+      <defs>
+        <marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0L10 5L0 10z" className="arrowhead" />
+        </marker>
+      </defs>
+      {l.start && (
+        <g className="start">
+          <title>Starts here</title>
+          <circle cx={l.start.x} cy={l.start.y} r={7} />
+          <path d={l.start.path} markerEnd="url(#state-arrow)" />
+        </g>
+      )}
+      {l.edges.map(e => (
+        <path key={`p${e.n}`} className="transition-line" d={e.d} markerEnd="url(#state-arrow)" />
+      ))}
+      {l.nodes.map(n => (
+        <g key={n.name} className="state" data-final={n.final || undefined}>
+          <title>{`${n.name}${n.initial ? ' (starts here)' : ''}${n.final ? ' (ends here)' : ''}`}</title>
+          <rect x={n.x} y={n.y} width={W} height={H} rx={H / 2} />
+          {n.final && <rect className="inner" x={n.x + 4} y={n.y + 4} width={W - 8} height={H - 8} rx={H / 2 - 4} />}
+          <text x={n.x + W / 2} y={n.y + H / 2 + 4} textAnchor="middle">{n.label}</text>
+        </g>
+      ))}
+      {/* Labels last, so they sit on top of the lines. */}
+      {l.edges.map(e => {
+        const code = codeFor(e.path, e.line)
+        const what = `${e.from} → ${e.to}: ${e.trigger}${e.guard ? ` [if ${e.guard}]` : ''}`
+        const where = e.path ? ` (${e.path}${e.line ? `:${e.line}` : ', line not found'})` : ''
+        return (
+          <g
+            key={`l${e.n}`}
+            className="transition"
+            data-kind={e.kind}
+            {...(code
+              ? {
+                  'data-anchored': true,
+                  role: 'button',
+                  tabIndex: 0,
+                  'aria-label': `${what}${where}`,
+                  ...previewProps(code),
+                  onClick: () => open(code),
+                  onKeyDown: (ev: KeyboardEvent<SVGGElement>) => (ev.key === 'Enter' || ev.key === ' ') && (ev.preventDefault(), open(code))
+                }
+              : {})}
+          >
+            {!code && <title>{`${what}${where}`}</title>}
+            <text x={e.label.x} y={e.label.y} textAnchor="middle">{e.text}</text>
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+/** For the data structures section's "Data model" card: the data cards beside it, with relations matched to cards by name. */
+export function dataModelFor(items: Item[], lead: Item): EntityInput[] {
+  if (lead.kind !== 'card') return []
+  const cards = items.filter((i): i is Extract<Item, { kind: 'card' }> => i.kind === 'card' && i.role === 'data' && i.id !== lead.id && i.group === lead.group && i.title !== DATA_MODEL_TITLE)
+  return cards.map(c => {
+    const m = parseDataModel(c.body)
+    const shape = /^Shape: (.*)$/m.exec(c.body)?.[1]
+    return {
+      id: c.id,
+      name: c.title,
+      fields: m.fields,
+      note: shape,
+      relations: m.relations.flatMap(r => {
+        const to = cards.find(o => o.title.toLowerCase() === r.to.toLowerCase())
+        return to ? [{ ...r, to: to.id }] : []
+      })
+    }
+  })
+}
+
+/** Data structures as boxes listing their fields, relations as lines with how many on each end. A box goes to its card. */
+export function DataModel({ entities, go }: { entities: EntityInput[]; go: (id: string) => void }) {
+  const l = layoutEntities(entities)
+  return (
+    <svg className="data-model" viewBox={`0 0 ${l.width} ${l.height}`} role="img" aria-label={`Data model: ${entities.length} structures and ${l.edges.length} relations`}>
+      {l.edges.map((r, i) => (
+        <g key={i} className="relation">
+          <title>{`${entities.find(e => e.id === r.from)?.name} → ${entities.find(e => e.id === r.to)?.name}`}</title>
+          <path d={r.path} />
+          {r.ends.map((x, j) => (
+            <text key={j} className="cardinality" x={x.x} y={x.y} textAnchor={x.anchor}>{x.text}</text>
+          ))}
+          {r.label && <text className="relation-label" x={r.label.x} y={r.label.y} textAnchor="middle">{r.label.text}</text>}
+        </g>
+      ))}
+      {l.entities.map(e => {
+        const full = entities.find(x => x.id === e.id)!
+        return (
+          <g key={e.id} className="entity" onClick={() => go(e.id)}>
+            <title>{`${full.name}${full.fields.length ? `\n${full.fields.map(f => `${f.name}: ${f.type}${f.note ? ` (${f.note})` : ''}`).join('\n')}` : ''}\nClick to go to its card`}</title>
+            <rect x={e.x} y={e.y} width={e.w} height={e.h} rx={8} />
+            <line x1={e.x} y1={e.y + 32} x2={e.x + e.w} y2={e.y + 32} />
+            <text className="entity-name" x={e.x + 12} y={e.y + 21}>{e.name}</text>
+            {e.rows.map((f, i) => (
+              <text key={i} className="field" x={e.x + 12} y={e.y + 50 + i * 20}>
+                {f.name}
+                <tspan className="field-type">{` ${f.type}`}</tspan>
+                {f.note && <tspan className="field-note">{` ${f.note}`}</tspan>}
+              </text>
+            ))}
+            {e.more > 0 && <text className="field-note" x={e.x + 12} y={e.y + 50 + e.rows.length * 20}>{`… ${e.more} more`}</text>}
+            {!e.rows.length && e.note && <text className="field-note" x={e.x + 12} y={e.y + 50}>{e.note}</text>}
           </g>
         )
       })}

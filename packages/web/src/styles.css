@@ -18,7 +18,7 @@
  *                  .edge-label (an arrow's label, with the sources that back it),
  *                  .card-figure (a card drawn as a diagram: .diagram for parts and flows, .sequence for lifelines,
  *                  .heat for the change map's tiles, .impact for what depends on the change,
- *                  .strip for activity by day), .diff-view and .split (a before/after card),
+ *                  .strip for activity by day, .states for a lifecycle, .data-model for entities and relations), .diff-view and .split (a before/after card),
  *                  .tour-bar (the guided tour's place and controls; the board dims around the stop),
  *                  .comment-badge (an item's comment count on the board), .thread and .comment (a comment
  *                  thread in the Comments tab), .comment-composer (writing one), .comment-focus (which item)
@@ -283,6 +283,30 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 .sequence .step[data-anchored]:hover text { text-decoration: underline; }
 .sequence .step[data-anchored]:focus-visible { outline: none; }
 .sequence .step[data-anchored]:focus-visible text { text-decoration: underline; font-weight: 700; }
+.states .state rect { fill: var(--surface-2); stroke: var(--accent); stroke-width: 1.5; }
+.states .state rect.inner { fill: none; stroke-width: 1.2; }
+.states .state text { font-size: 12.5px; font-weight: 600; fill: var(--ink); }
+.states .start circle { fill: var(--ink); }
+.states .start path, .states .transition-line { fill: none; stroke: var(--ink-3); stroke-width: 1.5; }
+.states .arrowhead { fill: var(--ink-3); }
+.states .transition text { font-size: 11.5px; fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.states .transition[data-anchored] { cursor: pointer; }
+.states .transition[data-anchored] text { fill: var(--accent); }
+.states .transition[data-anchored]:hover text { text-decoration: underline; }
+.states .transition[data-anchored]:focus-visible { outline: none; }
+.states .transition[data-anchored]:focus-visible text { text-decoration: underline; font-weight: 700; }
+.data-model .entity { cursor: pointer; }
+.data-model .entity rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.data-model .entity:hover rect { stroke: var(--accent); stroke-width: 2.5; }
+.data-model .entity line { stroke: var(--line); }
+.data-model .entity-name { font-size: 13px; font-weight: 600; fill: var(--ink); }
+.data-model .field { font: 12px ui-monospace, monospace; fill: var(--ink); }
+.data-model .field-type { fill: var(--ink-2); }
+.data-model .field-note { font: italic var(--text-xs) var(--font); fill: var(--ink-3); }
+.data-model .relation path { fill: none; stroke: var(--ink-3); stroke-width: 1.5; }
+.data-model .cardinality, .data-model .relation-label { font-size: 11.5px; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.data-model .cardinality { font-weight: 700; fill: var(--accent); }
+.data-model .relation-label { fill: var(--ink-2); }
 .heat .tile { cursor: pointer; }
 .heat .tile rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
 .heat .tile[data-status='defended'] rect { fill: color-mix(in srgb, var(--ok) 28%, var(--surface)); }

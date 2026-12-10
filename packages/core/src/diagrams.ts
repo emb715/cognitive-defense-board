@@ -312,3 +312,364 @@ export function layoutTimeline(episodes: Array<{ id: string; label: string; stat
   }))
   return { width: LEFT + episodes.length * COL + 20, height: TOP + lanes.length * LANE + 10, lanes, columns }
 }
+
+// --- lifecycles (state diagrams) ----------------------------------------------------------------
+
+export type TransitionInput = { from: string; to: string; trigger: string; guard?: string; path?: string; line?: number }
+export type LifecycleInput = { states: string[]; initial?: string; finals: string[]; transitions: TransitionInput[] }
+
+/** A transition as a lifecycle card writes it: `from → to: trigger [if guard] (path:line)`. */
+export function transitionLine(t: TransitionInput & { anchored?: boolean }): string {
+  return `${t.from} → ${t.to}: ${t.trigger}${t.guard ? ` [if ${t.guard}]` : ''}${t.anchored && t.path && t.line ? ` (${t.path}:${t.line})` : t.path ? ` (${t.path}, line not found)` : ''}`
+}
+
+/** A lifecycle card's body back into its states and transitions (the lines `transitionLine` and the build write). */
+export function parseLifecycle(body: string): LifecycleInput {
+  const states: string[] = []
+  const add = (s: string) => {
+    const n = s.trim()
+    if (n && !states.includes(n)) states.push(n)
+  }
+  const list = (s: string) => s.split(',').map(x => x.trim()).filter(Boolean)
+  let initial: string | undefined
+  let finals: string[] = []
+  const transitions: TransitionInput[] = []
+  for (const line of body.split('\n')) {
+    if (line.startsWith('States: ')) list(line.slice(8)).forEach(add)
+    else if (line.startsWith('Starts in: ')) initial = line.slice(11).trim() || undefined
+    else if (line.startsWith('Ends in: ')) finals = list(line.slice(9))
+    else {
+      const m = /^(.+?) → (.+?): (.+?)(?: \[if (.+?)\])?(?: \(([^()]+?):(\d+)\)| \(([^()]+), line not found\))?$/.exec(line)
+      if (!m) continue
+      transitions.push({ from: m[1]!, to: m[2]!, trigger: m[3]!, guard: m[4], path: m[5] ?? m[7], line: m[6] ? Number(m[6]) : undefined })
+    }
+  }
+  for (const t of transitions) (add(t.from), add(t.to))
+  return { states, initial: initial && states.includes(initial) ? initial : undefined, finals: finals.filter(f => states.includes(f)), transitions }
+}
+
+type Curve = [number, number, number, number, number, number, number, number]
+const bez = (c: Curve, t: number): [number, number] => {
+  const [x1, y1, cx1, cy1, cx2, cy2, x2, y2] = c
+  const u = 1 - t
+  return [u ** 3 * x1 + 3 * u ** 2 * t * cx1 + 3 * u * t ** 2 * cx2 + t ** 3 * x2, u ** 3 * y1 + 3 * u ** 2 * t * cy1 + 3 * u * t ** 2 * cy2 + t ** 3 * y2]
+}
+/** The most self loops any one state has (they stack above it). */
+const selfsOn = (ts: TransitionInput[]) => Math.max(0, ...[...ts.filter(t => t.from === t.to).reduce((m, t) => m.set(t.from, (m.get(t.from) ?? 0) + 1), new Map<string, number>()).values()])
+const curvePath = (c: Curve, dx: number, dy: number) => `M${c[0] + dx} ${c[1] + dy} C${c[2] + dx} ${c[3] + dy}, ${c[4] + dx} ${c[5] + dy}, ${c[6] + dx} ${c[7] + dy}`
+/** Rough width of a label at the diagrams' 12px font. */
+const labelWidth = (text: string) => text.length * 6.6
+
+export type StateLayout = {
+  width: number
+  height: number
+  box: { w: number; h: number }
+  /** One per state; `final` ones draw a double border. */
+  nodes: Array<{ name: string; label: string; x: number; y: number; initial: boolean; final: boolean }>
+  /** The initial mark: a dot, and the arrow from it into the first state. */
+  start: { x: number; y: number; path: string } | null
+  /** One per transition, in order; `kind` says how it is routed, `d` is the curve (`path` stays the file). */
+  edges: Array<TransitionInput & { n: number; kind: 'forward' | 'back' | 'side' | 'self'; d: string; text: string; label: { x: number; y: number } }>
+}
+
+/**
+ * States in columns by distance from the initial state (breadth first, so a cycle can't push a state
+ * further right); transitions forward as curves between columns, back along the bottom, between
+ * states of one column round the side, and to the same state as a loop on top. States with no
+ * transitions get a column of their own at the end.
+ */
+export function layoutStates(d: LifecycleInput): StateLayout {
+  const W = 150
+  const H = 44
+  const GX = 190
+  const GY = 64
+  const names = d.states.length ? d.states : [...new Set(d.transitions.flatMap(t => [t.from, t.to]))]
+  const linked = new Set(d.transitions.flatMap(t => (t.from === t.to ? [t.from] : [t.from, t.to])))
+  const rank = new Map<string, number>()
+  const bfs = (root: string) => {
+    rank.set(root, 0)
+    const queue = [root]
+    while (queue.length) {
+      const at = queue.shift()!
+      for (const t of d.transitions) if (t.from === at && !rank.has(t.to)) (rank.set(t.to, rank.get(at)! + 1), queue.push(t.to))
+    }
+  }
+  const first = d.initial && names.includes(d.initial) ? d.initial : names.find(n => linked.has(n))
+  if (first) bfs(first)
+  // Other states only reached from outside (or from each other), in order: each starts a new walk.
+  for (const n of names) if (linked.has(n) && !rank.has(n)) bfs(n)
+  const lone = names.filter(n => !rank.has(n))
+  const last = Math.max(-1, ...rank.values())
+  for (const n of lone) rank.set(n, last + 1)
+  const columns: string[][] = []
+  for (const n of names) (columns[rank.get(n)!] ??= []).push(n)
+  const cols = Array.from(columns, c => c ?? []).filter(c => c.length)
+  const tallest = Math.max(1, ...cols.map(c => c.length))
+  const pos = new Map<string, { x: number; y: number; col: number }>()
+  cols.forEach((col, c) => {
+    const offset = ((tallest - col.length) * (H + GY)) / 2
+    col.forEach((n, r) => pos.set(n, { x: c * (W + GX), y: offset + r * (H + GY), col: c }))
+  })
+  const bottom = Math.max(0, ...[...pos.values()].map(p => p.y + H))
+
+  const edges: Array<TransitionInput & { n: number; kind: StateLayout['edges'][number]['kind']; curve: Curve; text: string; label: { x: number; y: number } }> = []
+  const seen = new Map<string, number>()
+  let backs = 0
+  let aboves = 0
+  const selfs = new Map<string, number>()
+  d.transitions.forEach((t, i) => {
+    const a = pos.get(t.from)
+    const b = pos.get(t.to)
+    if (!a || !b) return
+    const text = short(`${t.trigger}${t.guard ? ` [${t.guard}]` : ''}`, 30)
+    const pair = `${t.from}\u0000${t.to}`
+    const k = seen.get(pair) ?? 0
+    seen.set(pair, k + 1)
+    let curve: Curve
+    let kind: StateLayout['edges'][number]['kind']
+    let label: { x: number; y: number }
+    if (t.from === t.to) {
+      kind = 'self'
+      const s = selfs.get(t.from) ?? 0
+      selfs.set(t.from, s + 1)
+      const lift = 44 + s * 22
+      curve = [a.x + W * 0.32, a.y, a.x + W * 0.18, a.y - lift, a.x + W * 0.82, a.y - lift, a.x + W * 0.68, a.y - 4]
+      label = { x: a.x + W / 2, y: a.y - lift * 0.75 - 4 }
+    } else if (b.col > a.col) {
+      kind = 'forward'
+      // A pair drawn both ways, or twice, fans out so the curves and labels don't sit on each other.
+      const spread = (k - 0) * 12 + (seen.has(`${t.to}\u0000${t.from}`) ? -6 : 0)
+      const y1 = a.y + H / 2 + spread
+      const y2 = b.y + H / 2 + spread
+      const x1 = a.x + W
+      const x2 = b.x - 4
+      curve = [x1, y1, x1 + GX / 2, y1, x2 - GX / 2, y2, x2, y2]
+      const [mx, my] = bez(curve, 0.5)
+      label = { x: mx, y: my - 7 - k * 2 }
+    } else if (b.col < a.col) {
+      kind = 'back'
+      // Back along a channel under every state (or over them, when both ends are the top of their
+      // column and not the bottom), each one a little further out than the last. An end leaves or
+      // enters through the side facing the channel, or past the box's corner when a state is in the way.
+      const isTop = (p: { x: number; y: number }) => p.y === Math.min(...[...pos.values()].filter(q => q.x === p.x).map(q => q.y))
+      const isBottom = (p: { x: number; y: number }) => p.y === Math.max(...[...pos.values()].filter(q => q.x === p.x).map(q => q.y))
+      const over = isTop(a) && isTop(b) && !(isBottom(a) && isBottom(b))
+      if (over) {
+        const loopRoom = selfsOn(d.transitions) ? 44 + 22 * (selfsOn(d.transitions) - 1) + 16 : 0
+        const depth = Math.min(...[...pos.values()].map(p => p.y)) - loopRoom - 34 - aboves * 26
+        aboves += 1
+        const x1 = a.x + 18
+        const x2 = b.x + W - 18
+        curve = [x1, a.y, x1, depth, x2, depth, x2, b.y - 4]
+        const [mx, my] = bez(curve, 0.5)
+        label = { x: mx, y: my - 6 }
+      } else {
+        const depth = bottom + 34 + backs * 26
+        backs += 1
+        const [x1, y1, c1] = isBottom(a) ? [a.x + W / 2 - 10, a.y + H, a.x + W / 2 - 10] : [a.x + W, a.y + H - 10, a.x + W + 30]
+        const [x2, y2, c2] = isBottom(b) ? [b.x + W / 2 + 10, b.y + H + 4, b.x + W / 2 + 10] : [b.x - 4, b.y + H - 10, b.x - 34]
+        curve = [x1, y1, c1, depth, c2, depth, x2, y2]
+        const [mx, my] = bez(curve, 0.5)
+        label = { x: mx, y: my + 15 }
+      }
+    } else {
+      kind = 'side'
+      // Same column: down the right side, up the left, so a pair both ways stays apart.
+      const down = b.y > a.y
+      const out = 54 + k * 16
+      const x = down ? a.x + W : a.x
+      const sign = down ? 1 : -1
+      curve = [x, a.y + H / 2, x + sign * out, a.y + H / 2, x + sign * out, b.y + H / 2, x + sign * 4, b.y + H / 2]
+      const [mx, my] = bez(curve, 0.5)
+      label = { x: mx + sign * (labelWidth(text) / 2 + 6), y: my + 4 }
+    }
+    edges.push({ ...t, n: i + 1, kind, curve, text, label })
+  })
+
+  // Fit everything (loops above, back edges below, side arcs and labels past the edges) with a margin.
+  const xs: number[] = [0, W]
+  const ys: number[] = [0, bottom]
+  for (const p of pos.values()) (xs.push(p.x, p.x + W), ys.push(p.y, p.y + H))
+  for (const e of edges) {
+    // A cubic lies inside its control points, so they bound the curve.
+    for (let i = 0; i < 8; i += 2) (xs.push(e.curve[i]!), ys.push(e.curve[i + 1]!))
+    xs.push(e.label.x - labelWidth(e.text) / 2, e.label.x + labelWidth(e.text) / 2)
+    ys.push(e.label.y - 12, e.label.y + 4)
+  }
+  const start = first && d.initial === first ? pos.get(first)! : null
+  if (start) xs.push(start.x - 52)
+  const M = 20
+  const dx = M - Math.min(...xs)
+  const dy = M - Math.min(...ys)
+  const finals = new Set(d.finals)
+  return {
+    width: Math.ceil(Math.max(...xs) - Math.min(...xs) + 2 * M),
+    height: Math.ceil(Math.max(...ys) - Math.min(...ys) + 2 * M),
+    box: { w: W, h: H },
+    nodes: names.map(n => ({ name: n, label: short(n, 20), x: pos.get(n)!.x + dx, y: pos.get(n)!.y + dy, initial: n === d.initial, final: finals.has(n) })),
+    start: start ? { x: start.x - 44 + dx, y: start.y + H / 2 + dy, path: `M${start.x - 37 + dx} ${start.y + H / 2 + dy} H${start.x - 4 + dx}` } : null,
+    edges: edges.map(({ curve, label, ...e }) => ({ ...e, d: curvePath(curve, dx, dy), label: { x: label.x + dx, y: label.y + dy } }))
+  }
+}
+
+// --- the data model (entities and relations) --------------------------------------------------
+
+/** The data structures section's lead card: drawn from the data structure cards beside it. */
+export const DATA_MODEL_TITLE = 'Data model'
+
+export type FieldInput = { name: string; type: string; note?: string }
+export type RelationInput = { to: string; cardinality: string; label?: string }
+
+/** A data structure card's fields and relations, from the lines the build writes (`- id: uuid · key`, `- 1–n → Contribution · has`). */
+export function parseDataModel(body: string): { fields: FieldInput[]; relations: RelationInput[] } {
+  const fields: FieldInput[] = []
+  const relations: RelationInput[] = []
+  let block: 'fields' | 'relations' | null = null
+  for (const line of body.split('\n')) {
+    if (line === 'Fields:') block = 'fields'
+    else if (line === 'Relations:') block = 'relations'
+    else if (!line.startsWith('- ')) block = null
+    else if (block === 'fields') {
+      const m = /^- (.+?): (.+?)(?: · (.+))?$/.exec(line)
+      if (m) fields.push({ name: m[1]!, type: m[2]!, note: m[3] })
+    } else if (block === 'relations') {
+      const m = /^- (\S*) ?→ (.+?)(?: · (.+))?$/.exec(line)
+      if (m) relations.push({ cardinality: m[1]!, to: m[2]!, label: m[3] })
+    }
+  }
+  return { fields, relations }
+}
+
+/** A cardinality's two ends (`1–n` → `1`, `n`), or null when it isn't written as two ends. */
+export function cardinalityEnds(c: string): [string, string] | null {
+  const parts = c.split(/\s*(?:–|—|-|:|\bto\b)\s*/).filter(Boolean)
+  return parts.length === 2 ? [parts[0]!, parts[1]!] : null
+}
+
+export type EntityInput = { id: string; name: string; fields: FieldInput[]; relations: Array<RelationInput & { to: string }>; note?: string }
+export type EntityLayout = {
+  width: number
+  height: number
+  entities: Array<{ id: string; name: string; x: number; y: number; w: number; h: number; rows: Array<{ name: string; type: string; note?: string }>; more: number; note?: string }>
+  /** One per relation: the line, a cardinality at each end (or one in the middle), and its label. */
+  edges: Array<{ from: string; to: string; path: string; ends: Array<{ x: number; y: number; text: string; anchor: 'start' | 'end' | 'middle' }>; label?: { x: number; y: number; text: string } }>
+}
+
+/**
+ * Entities in columns, related ones next to each other (breadth first over the relations from the
+ * most connected); each box lists its fields. Relations run side to side between columns, round
+ * the right side within one, and loop on the right for an entity that points at itself.
+ */
+export function layoutEntities(list: EntityInput[]): EntityLayout {
+  const W = 230
+  const HEAD = 32
+  const ROW = 20
+  const MAX = 8
+  const GX = 130
+  const GY = 40
+  const byId = new Map(list.map(e => [e.id, e]))
+  const links = list.flatMap(e => e.relations.filter(r => byId.has(r.to)).map(r => ({ from: e.id, ...r })))
+  const degree = (id: string) => links.filter(l => l.from === id || l.to === id).length
+  const rank = new Map<string, number>()
+  const order = [...list].sort((a, b) => degree(b.id) - degree(a.id))
+  for (const root of order) {
+    if (rank.has(root.id) || degree(root.id) === 0) continue
+    rank.set(root.id, 0)
+    const queue = [root.id]
+    while (queue.length) {
+      const at = queue.shift()!
+      for (const l of links) {
+        const other = l.from === at ? l.to : l.to === at ? l.from : null
+        if (other && !rank.has(other)) (rank.set(other, rank.get(at)! + 1), queue.push(other))
+      }
+    }
+  }
+  const columns: string[][] = []
+  for (const e of list) if (rank.has(e.id)) (columns[rank.get(e.id)!] ??= []).push(e.id)
+  const cols = Array.from(columns, c => c ?? [])
+  if (!cols.length) cols.push([])
+  // Entities with no relations fill the shortest columns, so the picture stays wide rather than tall.
+  for (const e of list) if (!rank.has(e.id)) {
+    const target = cols.length < 3 && cols.every(c => c.length) ? (cols.push([]), cols.length - 1) : cols.reduce((best, c, i) => (c.length < cols[best]!.length ? i : best), 0)
+    cols[target]!.push(e.id)
+  }
+  const sized = new Map(
+    list.map(e => {
+      const rows = e.fields.slice(0, MAX)
+      const more = Math.max(0, e.fields.length - MAX)
+      const lines = rows.length + (more ? 1 : 0) || 1
+      return [e.id, { rows, more, h: HEAD + lines * ROW + 10 }]
+    })
+  )
+  const colH = cols.map(c => c.reduce((n, id) => n + sized.get(id)!.h, 0) + Math.max(0, c.length - 1) * GY)
+  const tallest = Math.max(...colH)
+  const pos = new Map<string, { x: number; y: number; h: number; col: number }>()
+  cols.forEach((col, c) => {
+    let y = (tallest - colH[c]!) / 2
+    for (const id of col) {
+      pos.set(id, { x: c * (W + GX), y, h: sized.get(id)!.h, col: c })
+      y += sized.get(id)!.h + GY
+    }
+  })
+
+  const raw: Array<{ from: string; to: string; curve: Curve; ends: EntityLayout['edges'][number]['ends']; label?: { x: number; y: number; text: string } }> = []
+  const loops = new Map<string, number>()
+  for (const l of links) {
+    const a = pos.get(l.from)!
+    const b = pos.get(l.to)!
+    const two = cardinalityEnds(l.cardinality)
+    const mid = (c: Curve) => bez(c, 0.5)
+    let curve: Curve
+    let ends: EntityLayout['edges'][number]['ends'] = []
+    if (l.from === l.to) {
+      const k = loops.get(l.from) ?? 0
+      loops.set(l.from, k + 1)
+      // A loop off the top, at the right, clear of the lines that leave from the side.
+      const lift = 40 + k * 16
+      const x1 = a.x + W - 80
+      const x2 = a.x + W - 24
+      curve = [x1, a.y, x1, a.y - lift, x2, a.y - lift, x2, a.y]
+      if (two) ends = [{ x: x1 - 5, y: a.y - 6, text: two[0], anchor: 'end' }, { x: x2 + 5, y: a.y - 6, text: two[1], anchor: 'start' }]
+    } else if (a.col !== b.col) {
+      const right = b.col > a.col
+      const y1 = a.y + Math.min(a.h / 2, HEAD + 14)
+      const y2 = b.y + Math.min(b.h / 2, HEAD + 14)
+      const x1 = right ? a.x + W : a.x
+      const x2 = right ? b.x : b.x + W
+      const s = right ? 1 : -1
+      curve = [x1, y1, x1 + (s * GX) / 2, y1, x2 - (s * GX) / 2, y2, x2, y2]
+      if (two) ends = [{ x: x1 + s * 6, y: y1 - 6, text: two[0], anchor: right ? 'start' : 'end' }, { x: x2 - s * 6, y: y2 - 6, text: two[1], anchor: right ? 'end' : 'start' }]
+    } else {
+      const y1 = a.y + Math.min(a.h / 2, HEAD + 14)
+      const y2 = b.y + Math.min(b.h / 2, HEAD + 14)
+      curve = [a.x + W, y1, a.x + W + 60, y1, a.x + W + 60, y2, a.x + W, y2]
+      if (two) ends = [{ x: a.x + W + 6, y: y1 - 6, text: two[0], anchor: 'start' }, { x: a.x + W + 6, y: y2 - 6, text: two[1], anchor: 'start' }]
+    }
+    const [mx, my] = mid(curve)
+    const text = [two ? '' : l.cardinality, l.label ?? ''].filter(Boolean).join(' · ')
+    raw.push({ from: l.from, to: l.to, curve, ends, label: text ? { x: mx, y: my - (l.from === l.to ? 4 : 6), text: short(text, 26) } : undefined })
+  }
+
+  const xs = [0, W]
+  const ys = [0, tallest]
+  for (const p of pos.values()) (xs.push(p.x, p.x + W), ys.push(p.y, p.y + p.h))
+  for (const e of raw) {
+    // A cubic lies inside its control points, so they bound the curve.
+    for (let i = 0; i < 8; i += 2) (xs.push(e.curve[i]!), ys.push(e.curve[i + 1]!))
+    if (e.label) (xs.push(e.label.x - labelWidth(e.label.text) / 2, e.label.x + labelWidth(e.label.text) / 2), ys.push(e.label.y - 12))
+    for (const end of e.ends) xs.push(end.x + (end.anchor === 'start' ? 1 : -1) * labelWidth(end.text))
+  }
+  const M = 20
+  const dx = M - Math.min(...xs)
+  const dy = M - Math.min(...ys)
+  return {
+    width: Math.ceil(Math.max(...xs) - Math.min(...xs) + 2 * M),
+    height: Math.ceil(Math.max(...ys) - Math.min(...ys) + 2 * M),
+    entities: list.map(e => {
+      const p = pos.get(e.id)!
+      const s = sized.get(e.id)!
+      return { id: e.id, name: short(e.name, 28), x: p.x + dx, y: p.y + dy, w: W, h: p.h, rows: s.rows.map(f => ({ name: short(f.name, 18), type: short(f.type, 14), note: f.note ? short(f.note, 10) : undefined })), more: s.more, note: e.note ? short(e.note, 32) : undefined }
+    }),
+    edges: raw.map(e => ({ from: e.from, to: e.to, path: curvePath(e.curve, dx, dy), ends: e.ends.map(x => ({ ...x, x: x.x + dx, y: x.y + dy })), label: e.label ? { ...e.label, x: e.label.x + dx, y: e.label.y + dy } : undefined }))
+  }
+}

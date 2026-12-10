@@ -19,8 +19,8 @@ import { NOTE_COLORS } from '../../core/src/types.ts'
 import type { BoardView, CitationInfo } from './api.ts'
 import { Icon } from './icons.tsx'
 import { withoutStandings, bounds, boxOfNode, CLIP_PREFIX, copySelection, groupAt, itemPosition, pasteChanges, shortId, toEdges, toNodes } from './model.ts'
-import { HEAT_TITLE, IMPACT_TITLE, TIMELINE_TITLE } from '../../core/src/diagrams.ts'
-import { flowDiagrams, heatFor, impactFor, timelineFor } from './diagrams.tsx'
+import { DATA_MODEL_TITLE, HEAT_TITLE, IMPACT_TITLE, TIMELINE_TITLE } from '../../core/src/diagrams.ts'
+import { dataModelFor, flowDiagrams, heatFor, impactFor, timelineFor } from './diagrams.tsx'
 import { CitePreviewLayer } from './cite-preview.tsx'
 import { edgeTypes } from './edges.tsx'
 import { NodeActionsContext, nodeTypes, type ItemNode, type NodeActions } from './nodes.tsx'
@@ -93,6 +93,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
   const impact = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'impact' && i.title === IMPACT_TITLE).map(i => [i.id, impactFor(items, i)])), [items])
   const strips = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'timeline' && i.title === TIMELINE_TITLE).map(i => [i.id, timelineFor(items, i)])), [items])
   const heat = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'area' && i.title === HEAT_TITLE).map(i => [i.id, heatFor(items, i)])), [items])
+  const models = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'data' && i.title === DATA_MODEL_TITLE).map(i => [i.id, dataModelFor(items, i)])), [items])
   const [nodes, setNodes] = useState<ItemNode[]>([])
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set())
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -298,11 +299,12 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
       heatFor: id => heat.get(id),
       impactFor: id => impact.get(id),
       timelineFor: id => strips.get(id),
+      dataModelFor: id => models.get(id),
       focus: id => void flow.fitView({ nodes: [{ id }], padding: 0.4, maxZoom: 1, duration: 300 }),
       comments,
       openComments: onComments
     }),
-    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy, diagrams, heat, impact, strips, flow, comments, onComments]
+    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy, diagrams, heat, impact, strips, models, flow, comments, onComments]
   )
 
   // --- creating -------------------------------------------------------------------------------
