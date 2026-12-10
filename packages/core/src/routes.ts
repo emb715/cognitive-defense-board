@@ -174,7 +174,19 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
       const answer = String(input.answer ?? '')
       const grade = await gradeAnswer(s.model, question, answer, s.evidence.records(question.evidence), r.signal)
       s.defense.record(id, question.id, answer, grade)
-      return { grade, question: asked, drill: drillView(s.defense.drill(id)) }
+      // Every answer counts right away: the board's marks and readiness follow it, and the last
+      // answer finishes the test. Leaving a test part way keeps what was answered.
+      const board = s.boards.findBoard(drill.board)
+      let after = s.defense.drill(id)
+      if (board) {
+        const standings = s.defense.standings(drill.change, board)
+        if (after.finishedAt === null && after.questions.every(q => after.answers.some(a => a.question === q.id))) {
+          s.defense.finish(id, DefenseStore.readiness(standings, s.defense.questionStandings(drill.change, board)))
+          after = s.defense.drill(id)
+        }
+        markBoard(s.boards, s.evidence, board, standings, s.defense.drills(drill.change))
+      }
+      return { grade, question: asked, drill: drillView(after) }
     }
     if (b === 'finish' && method === 'POST') {
       const drill = s.defense.drill(id)

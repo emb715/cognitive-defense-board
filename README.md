@@ -78,7 +78,7 @@ snapshots agents read.
    - **Diagrams on the board**: the "How it works" card draws the parts and their numbered flows,
      and each sequence card draws its walk-through as lifelines; a step linked to code opens that
      line when clicked. Both are drawn from the board's own cards and arrows (same drawing as the
-     brief), so editing a part or an arrow redraws them, and both are hidden while a drill runs.
+     brief), so editing a part or an arrow redraws them, and both are hidden while testing.
    - **A heat map** leads the change map: one tile per area, sized by lines changed and coloured by
      how you defended it (green, amber, red; grey until asked). A tile takes you to its area card.
    - **A dependency graph** leads System impact: outside areas that depend on the change on the
@@ -115,18 +115,25 @@ snapshots agents read.
    together" arrow the commits both areas share, a flow in "How it works" what the model rested it
    on. On the canvas the label says how many sources back it; select the arrow to open them.
 
-## Defense mode
+## Readiness and test mode
 
-On a "What happened" board, open **Panel → Defense** and start a drill. Claude plays a tough
-reviewer and asks the five questions first, then data flows, why a file is touched, and what is
-still risky.
+A "What happened" board opens in study mode: everything readable, nothing hidden. **Panel →
+Readiness** shows where you stand at a glance (readiness, the five questions, the top things to
+re-read) with two actions: **Test yourself** and **Open the brief**. Question count, areas, the
+brief download and past tests sit under **More**.
+
+**Test yourself** (in the panel or the top bar) turns test mode on: the board's answers are hidden
+and Claude plays a tough reviewer, asking the five questions first, then data flows, why a file is
+touched, and what is still risky. **Stop testing**, the same button, or Esc leaves at any point.
+Nothing resumes by itself: a test you left offers **Continue** or **New test** the next time you
+turn test mode on.
 
 The bar is **reasons, not recall**: the grader never asks for function names, paths or config
 values. It is told what a confident answer names for each question, and the red flag to catch:
 reading the code aloud, "the agent picked it", "we validate input" (where?), not being able to
 name the structure, "it has tests". Any red flag caps the answer at shaky.
 
-While a drill runs, closed-book mode blurs the board. Each answer is graded against the evidence in
+While testing, closed-book mode blurs the board. Each answer is graded against the evidence in
 one model call, and "I don't know" needs none. A grade says:
 - what you covered and what you missed
 - what the evidence contradicts
@@ -135,13 +142,14 @@ one model call, and "I don't know" needs none. A grade says:
 
 When an answer is shaky, the reviewer asks one sharper follow-up.
 
-Finishing marks each area on the board **defended**, **shaky** or **can't explain**, and adds
+Each graded answer counts at once: it marks the areas on the board **defended**, **shaky** or
+**can't explain**, and adds
 **study cards** for weak areas, each pointing to the commits, lines and comments to re-read. Each
 change keeps a **readiness score**: the whiteboard test, the average over the five questions the
-board can ask, unasked ones counting as zero. Drill history is saved, drills can be deleted, and an
-unfinished drill picks up where you left it.
+board can ask, unasked ones counting as zero. The last answer ends the test by itself. Past tests
+are saved and can be deleted.
 
-**The defense brief** (Panel → Defense → Open the brief, or download it as HTML or Markdown) is one
+**The defense brief** (Panel → Readiness → Open the brief, or download it as HTML or Markdown) is one
 visual page to read before a review, and it holds the answers:
 - a readiness ring and a scorecard for the five questions
 - per question, the board's answer, drawn out:
@@ -155,7 +163,7 @@ visual page to read before a review, and it holds the answers:
   No model writes it. In Markdown it is a `diff` block.
 - a re-read list that ticks off what you have opened
 
-It runs no scripts and cites everything. While a drill is open it asks before showing the answers.
+It runs no scripts and cites everything. Opening it leaves test mode, since it shows the answers.
 The panel's re-read list counts what you have studied.
 
 ## Agents

@@ -14,15 +14,30 @@ const KIND = {
 } as const
 const STATUS = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain", unasked: 'Not asked yet' } as const
 
+/** How many questions a new test asks; remembered on this device. */
+const COUNT_KEY = 'cdb.questions'
+const savedCount = () => {
+  try {
+    const n = Number(localStorage.getItem(COUNT_KEY))
+    return [3, 6, 10].includes(n) ? n : 6
+  } catch {
+    return 6
+  }
+}
+
 /**
- * Defense mode: Claude plays a tough reviewer. Questions come from the "What happened" board;
- * answers are graded against its evidence. While a drill runs, the board's answers are hidden.
+ * Readiness: where you stand on a change, and a test you turn on when you want one. Studying is
+ * the default: the board stays open and nothing resumes by itself. Turning test mode on hides the
+ * board's answers and asks questions graded against the evidence; turning it off (here, in the top
+ * bar, or with Esc) leaves at once. Every answer counts as soon as it is graded, and unanswered
+ * questions wait for "Continue".
  */
 export function DefensePanel({
   changeId,
   refreshKey,
   citations,
-  onClosedBook,
+  testing,
+  onTesting,
   onError,
   onOpenCitation,
   onOpenBrief
@@ -30,7 +45,8 @@ export function DefensePanel({
   changeId: string
   refreshKey: number
   citations: Record<string, CitationInfo>
-  onClosedBook: (closed: boolean) => void
+  testing: boolean
+  onTesting: (on: boolean) => void
   onError: (text: string) => void
   onOpenCitation: (info: CitationInfo) => void
   onOpenBrief: () => void
@@ -43,40 +59,58 @@ export function DefensePanel({
   const [grade, setGrade] = useState<{ grade: Grade; expected?: string } | null>(null)
   /** The follow-up a tough reviewer asked, while it is being answered. */
   const [followUp, setFollowUp] = useState<string | null>(null)
-  const [count, setCount] = useState(6)
+  const [count, setCount] = useState(savedCount)
   const box = useRef<HTMLTextAreaElement>(null)
+  const fail = useCallback((e: unknown) => onError(e instanceof Error ? e.message : String(e)), [onError])
 
-  const load = useCallback(() => api.defense(changeId).then(setState, e => onError(e instanceof Error ? e.message : String(e))), [changeId, onError])
+  const load = useCallback(() => api.defense(changeId).then(setState, fail), [changeId, fail])
   useEffect(() => void load(), [load, refreshKey])
 
-  // Pick an unfinished drill back up where it was left, after a reload or on another day.
-  const resumed = useRef(false)
-  useEffect(() => {
-    if (resumed.current || !state || drill) return
-    resumed.current = true
-    const open = state.drills.find(d => d.finishedAt === null && d.answered < d.questions)
-    if (!open) return
-    void api.drill(open.id).then(d => {
-      setDrill(d)
-      setIndex(Math.max(0, d.questions.findIndex(q => !d.answers.some(a => a.question === q.id))))
-      onClosedBook(true)
-    })
-  }, [state, drill, onClosedBook])
-  useEffect(() => () => onClosedBook(false), [onClosedBook])
+  const paused = state?.drills.find(d => d.finishedAt === null && d.answered < d.questions) ?? null
+  const focus = () => window.setTimeout(() => box.current?.focus(), 50)
+  const firstOpen = (d: DrillView) => Math.max(0, d.questions.findIndex(q => !d.answers.some(a => a.question === q.id)))
 
-  const start = async () => {
+  const start = useCallback(async () => {
     try {
       const d = await api.startDrill(changeId, count)
       setDrill(d)
       setIndex(0)
-      setGrade(null)
-      setAnswer('')
-      onClosedBook(true)
-      window.setTimeout(() => box.current?.focus(), 50)
+      focus()
     } catch (e) {
-      onError(e instanceof Error ? e.message : String(e))
+      fail(e)
+      onTesting(false)
+    }
+  }, [changeId, count, fail, onTesting])
+
+  const resume = async (id: string) => {
+    try {
+      const d = await api.drill(id)
+      setDrill(d)
+      setIndex(firstOpen(d))
+      focus()
+    } catch (e) {
+      fail(e)
     }
   }
+
+  // Test mode on: pick up the choice (continue or new) or start straight away. Off: leave at once.
+  const started = useRef(false)
+  useEffect(() => {
+    if (!testing) {
+      started.current = false
+      grading?.abort()
+      setDrill(null)
+      setGrade(null)
+      setFollowUp(null)
+      setAnswer('')
+      void load()
+      return
+    }
+    if (drill || started.current || !state || paused) return
+    started.current = true
+    void start()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [testing, state])
 
   const submit = async () => {
     if (!drill || grading) return
@@ -89,7 +123,7 @@ export function DefensePanel({
       setFollowUp(null)
       setGrade({ grade: result.grade, expected: result.question.expected })
     } catch (e) {
-      if (!abort.signal.aborted) onError(e instanceof Error ? e.message : String(e))
+      if (!abort.signal.aborted) fail(e)
     } finally {
       setGrading(null)
     }
@@ -100,40 +134,67 @@ export function DefensePanel({
     setFollowUp(text)
     setGrade(null)
     setAnswer('')
-    window.setTimeout(() => box.current?.focus(), 50)
+    focus()
   }
 
   const next = () => {
+    if (!drill) return
     setGrade(null)
     setFollowUp(null)
     setAnswer('')
-    setIndex(i => i + 1)
-    window.setTimeout(() => box.current?.focus(), 50)
+    setIndex(firstOpen(drill))
+    focus()
   }
 
-  const finish = async () => {
-    if (!drill) return
+  const pickCount = (n: number) => {
+    setCount(n)
     try {
-      await api.finishDrill(drill.id)
-    } catch (e) {
-      onError(e instanceof Error ? e.message : String(e))
+      localStorage.setItem(COUNT_KEY, String(n))
+    } catch {
+      // Not remembered on this device; the choice still applies now.
     }
-    setDrill(null)
-    setGrade(null)
-    onClosedBook(false)
-    void load()
   }
 
   if (!state) return <p className="panel-note">Loading…</p>
 
-  if (drill) {
+  // --- test mode ---------------------------------------------------------------------------------
+  if (testing) {
+    const head = (
+      <div className="test-head">
+        <span className="panel-note">{drill ? `Test · question ${Math.min(index + 1, drill.questions.length)} of ${drill.questions.length}` : 'Test'}</span>
+        <button className="btn" data-size="sm" data-variant="quiet" onClick={() => onTesting(false)} title="Esc. Answers so far are kept">
+          Stop testing
+        </button>
+      </div>
+    )
+    if (!drill) {
+      return (
+        <>
+          {head}
+          {paused ? (
+            <div className="question">
+              <div className="question-prompt">Pick up where you left off?</div>
+              <p className="panel-note">
+                {paused.answered} of {paused.questions} answered on {new Date(paused.startedAt).toLocaleDateString()}. Those answers already count.
+              </p>
+              <div className="proposal-actions">
+                <button className="btn" data-variant="primary" onClick={() => void resume(paused.id)}>
+                  Continue ({paused.questions - paused.answered} left)
+                </button>
+                <button className="btn" onClick={() => void start()}>New test</button>
+              </div>
+            </div>
+          ) : (
+            <p className="panel-note">Picking the questions…</p>
+          )}
+        </>
+      )
+    }
+    const done = drill.questions.every(q => drill.answers.some(a => a.question === q.id))
     const question = drill.questions[index]
-    const last = index >= drill.questions.length - 1
     return (
       <>
-        <p className="panel-note">
-          Question {index + 1} of {drill.questions.length}. Answer from memory: the board's answers are hidden until you finish.
-        </p>
+        {head}
         {question && (
           <div className="question">
             <span className="chip">{KIND[question.kind]} · {question.area}</span>
@@ -167,25 +228,30 @@ export function DefensePanel({
             ) : (
               <>
                 <GradeView grade={grade.grade} expected={grade.expected} citations={citations} onOpenCitation={onOpenCitation} />
-                {grade.grade.followUp && (
-                  <button className="btn" onClick={() => takeFollowUp(grade.grade.followUp!)} title="A tougher question on the same point; graded as another try">
-                    Answer the follow-up
-                  </button>
-                )}
+                <div className="proposal-actions">
+                  {done ? (
+                    <button className="btn" data-variant="primary" onClick={() => onTesting(false)}>
+                      Done: see where you stand
+                    </button>
+                  ) : (
+                    <button className="btn" data-variant="primary" onClick={next}>Next question</button>
+                  )}
+                  {grade.grade.followUp && (
+                    <button className="btn" onClick={() => takeFollowUp(grade.grade.followUp!)} title="A tougher question on the same point; graded as another try">
+                      Answer the follow-up
+                    </button>
+                  )}
+                </div>
               </>
             )}
           </div>
         )}
-        <div className="proposal-actions">
-          {grade && !last && <button className="btn" data-variant="primary" onClick={next}>Next question</button>}
-          <button className="btn" data-variant={grade && last ? 'primary' : undefined} onClick={() => void finish()}>
-            {grade && last ? 'Finish and mark the board' : 'End drill'}
-          </button>
-        </div>
+        <p className="panel-note">The board's answers are hidden while you test. Each answer counts as soon as it is graded.</p>
       </>
     )
   }
 
+  // --- studying (the default) -------------------------------------------------------------------
   return (
     <>
       <div className="meter" aria-label={`Readiness ${state.readiness} percent`}>
@@ -193,62 +259,68 @@ export function DefensePanel({
         <span className="meter-value">{state.readiness}%</span>
         <div className="meter-bar"><div className="meter-fill" style={{ width: `${state.readiness}%` }} /></div>
       </div>
-      <p className="panel-note">The whiteboard test: how it works, why X and not Y, what if an actor is hostile, what data structure and why, where it fails. Answers are graded for reasons, not recall, one model call each.</p>
-      <div className="proposal-actions" style={{ alignItems: 'center' }}>
-        <select className="field" style={{ width: 'auto' }} value={count} onChange={e => setCount(Number(e.target.value))} aria-label="How many questions">
-          {[3, 6, 10].map(n => <option key={n} value={n}>{n} questions</option>)}
-        </select>
-        <button className="btn" data-variant="primary" onClick={() => void start()}>Start a drill</button>
-      </div>
       {state.questions.length > 0 && (
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-1)' }} aria-label="The whiteboard test">
-          <h2>The whiteboard test</h2>
+        <section className="scorecard" aria-label="The whiteboard test">
           {state.questions.map(q => (
-            <div key={q.kind} style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--s-2)', fontSize: 'var(--text-sm)', opacity: q.available ? 1 : 0.55 }} title={q.available ? undefined : 'The board has nothing to ask this from yet'}>
+            <div key={q.kind} className="score-row" data-available={q.available || undefined} title={q.available ? undefined : 'The board has nothing to ask this from yet'}>
               <span>{q.ask}</span>
               <span className="status-word" data-status={q.status}>{q.available ? STATUS[q.status] : 'Not on the board'}</span>
             </div>
           ))}
         </section>
       )}
-      {state.standings.length > 0 && (
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-1)' }}>
-          <h2>Areas</h2>
-          {state.standings.map(s => (
-            <div key={s.area} style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--s-2)', fontSize: 'var(--text-sm)' }}>
-              <span style={{ overflowWrap: 'anywhere' }}>{s.area}</span>
-              <span className="status-word" data-status={s.status}>{STATUS[s.status]}</span>
-            </div>
-          ))}
-        </section>
-      )}
       <div className="proposal-actions">
-        <button className="btn" data-variant="primary" onClick={onOpenBrief} title="Where you stand, the answers to the five questions, and what to re-read">
+        <button className="btn" data-variant="primary" onClick={() => onTesting(true)} title="Hide the board's answers and answer questions from memory">
+          {paused ? `Test yourself (${paused.questions - paused.answered} left)` : 'Test yourself'}
+        </button>
+        <button className="btn" onClick={onOpenBrief} title="Where you stand, the answers to the five questions, and what to re-read">
           Open the brief
         </button>
-        <button className="btn" onClick={() => void api.download(`/changes/${changeId}/brief?format=html`).catch(e => onError(e.message))}>Download</button>
       </div>
-      <StudyList changeId={changeId} refreshKey={refreshKey} onError={onError} onOpenCitation={onOpenCitation} />
-      {state.drills.length > 0 && (
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-1)' }}>
-          <h2>History</h2>
-          {state.drills.map(d => (
-            <div key={d.id} className="proposal-why" style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)' }}>
-              <span style={{ flex: 1 }}>
-                {new Date(d.startedAt).toLocaleString()} · {d.answered}/{d.questions} answered{d.readiness !== null ? ` · ${d.readiness}%` : ' · not finished'}
-              </span>
-              <button
-                className="btn"
-                data-size="sm"
-                data-variant="quiet"
-                onClick={() => window.confirm('Delete this drill and its answers? Readiness is worked out again without it.') && void api.deleteDrill(d.id).then(load, e => onError(e.message))}
-              >
-                Delete
-              </button>
-            </div>
-          ))}
-        </section>
-      )}
+      <StudyList changeId={changeId} refreshKey={refreshKey} limit={3} onError={onError} onOpenCitation={onOpenCitation} />
+      <details className="more">
+        <summary>More</summary>
+        <div className="more-body">
+          <label className="form-row">
+            <span className="panel-note">Questions per test</span>
+            <select className="field" style={{ width: 'auto' }} value={count} onChange={e => pickCount(Number(e.target.value))}>
+              {[3, 6, 10].map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
+          {state.standings.length > 0 && (
+            <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-1)' }}>
+              <h2>Areas</h2>
+              {state.standings.map(s => (
+                <div key={s.area} className="score-row" data-available>
+                  <span style={{ overflowWrap: 'anywhere' }}>{s.area}</span>
+                  <span className="status-word" data-status={s.status}>{STATUS[s.status]}</span>
+                </div>
+              ))}
+            </section>
+          )}
+          <button className="btn" onClick={() => void api.download(`/changes/${changeId}/brief?format=html`).catch(e => onError(e.message))}>Download the brief</button>
+          {state.drills.length > 0 && (
+            <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-1)' }}>
+              <h2>Past tests</h2>
+              {state.drills.map(d => (
+                <div key={d.id} className="proposal-why" style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)' }}>
+                  <span style={{ flex: 1 }}>
+                    {new Date(d.startedAt).toLocaleString()} · {d.answered}/{d.questions} answered{d.readiness !== null ? ` · ${d.readiness}%` : ' · paused'}
+                  </span>
+                  <button
+                    className="btn"
+                    data-size="sm"
+                    data-variant="quiet"
+                    onClick={() => window.confirm('Delete this test and its answers? Readiness is worked out again without it.') && void api.deleteDrill(d.id).then(load, e => onError(e.message))}
+                  >
+                    Delete
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+        </div>
+      </details>
     </>
   )
 }
@@ -298,8 +370,9 @@ function GradeView({ grade, expected, citations, onOpenCitation }: { grade: Grad
 }
 
 /** What to re-read before the review; opening an item counts it as read. */
-function StudyList({ changeId, refreshKey, onError, onOpenCitation }: { changeId: string; refreshKey: number; onError: (text: string) => void; onOpenCitation: (info: CitationInfo) => void }) {
+function StudyList({ changeId, refreshKey, limit, onError, onOpenCitation }: { changeId: string; refreshKey: number; limit?: number; onError: (text: string) => void; onOpenCitation: (info: CitationInfo) => void }) {
   const [key, setKey] = useState<AnswerKey | null>(null)
+  const [all, setAll] = useState(false)
   useEffect(() => {
     let live = true
     void api.answers(changeId).then(k => live && setKey(k), () => live && setKey(null))
@@ -316,8 +389,9 @@ function StudyList({ changeId, refreshKey, onError, onOpenCitation }: { changeId
   }
   return (
     <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-1)' }} aria-label="Re-read before the review">
-      <h2>Re-read ({key.study.studied}/{key.study.items.length})</h2>
-      {key.study.items.map(c => (
+      <h2>Re-read next ({key.study.studied}/{key.study.items.length} read)</h2>
+      {/* Unread first; the first few on the surface, the rest one click away. */}
+      {[...key.study.items].sort((a, b) => Number(a.studied) - Number(b.studied)).slice(0, all || !limit ? undefined : limit).map(c => (
         <button key={c.id} className="menu-item" style={{ justifyContent: 'flex-start' }} onClick={() => open(c.id)} title={c.title}>
           <span aria-hidden="true">{c.studied ? '✓' : '○'}</span>
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -325,6 +399,9 @@ function StudyList({ changeId, refreshKey, onError, onOpenCitation }: { changeId
           </span>
         </button>
       ))}
+      {limit && !all && key.study.items.length > limit && (
+        <button className="btn" data-size="sm" data-variant="quiet" onClick={() => setAll(true)}>Show all {key.study.items.length}</button>
+      )}
     </section>
   )
 }

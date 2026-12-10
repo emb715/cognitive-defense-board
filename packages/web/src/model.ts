@@ -39,7 +39,9 @@ export function toNodes(items: Item[], selected: Set<string>): ItemNode[] {
       // Groups stay behind everything; within each layer, the stored order.
       zIndex: item.kind === 'group' ? -100000 + item.z : item.z,
       selected: selected.has(item.id),
-      ...(item.kind === 'stroke' ? { connectable: false } : {})
+      ...(item.kind === 'stroke' ? { connectable: false } : {}),
+      // A section moves by its title bar only: dragging inside it pans, so a pan can't drag a whole section away.
+      ...(item.kind === 'group' ? { dragHandle: '.frame-title' } : {})
     })
   }
   return nodes

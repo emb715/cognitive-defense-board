@@ -38,7 +38,8 @@ export function App() {
   const [changeOpen, setChangeOpen] = useState(false)
   const [ask, setAsk] = useState<string[] | null>(null)
   const [panel, setPanel] = useState<'suggestions' | 'defense' | null>('suggestions')
-  const [closedBook, setClosedBook] = useState(false)
+  /** Test mode: on only when you ask for it. While on, the board's answers are hidden. */
+  const [testing, setTesting] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [toast, setToast] = useState<{ text: string; kind: 'info' | 'error' } | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
@@ -93,9 +94,16 @@ export function App() {
   // A chat's MCP server and background jobs write to the same database: follow them live.
   useEffect(() => watchChanges(() => busy.current === 0 && void refresh()), [refresh])
   useEffect(() => {
-    setClosedBook(false)
+    setTesting(false)
     setPanel(p => (p === 'defense' ? 'suggestions' : p))
   }, [boardId])
+  // Esc leaves test mode from anywhere on the page.
+  useEffect(() => {
+    if (!testing) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setTesting(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [testing])
   // A board that explains a change opens on Defense (where an unfinished drill picks up again),
   // unless suggestions are waiting.
   const openedOn = useRef<string | null>(null)
@@ -276,6 +284,20 @@ export function App() {
                 </div>
               )}
             </div>
+            {linked && (
+              <button
+                className="btn"
+                data-variant={testing ? 'primary' : undefined}
+                aria-pressed={testing}
+                title={testing ? 'Stop testing (Esc). Answers so far are kept' : "Hide the board's answers and answer questions from memory"}
+                onClick={() => {
+                  if (!testing) setPanel('defense')
+                  setTesting(t => !t)
+                }}
+              >
+                {testing ? 'Stop testing' : 'Test yourself'}
+              </button>
+            )}
             <button className="btn" aria-pressed={panel !== null} onClick={() => setPanel(p => (p ? null : linked ? 'defense' : 'suggestions'))}>
               <Icon name="inbox" /> Panel{pending ? <span className="chip" data-tone="accent">{pending}</span> : null}
             </button>
@@ -317,7 +339,7 @@ export function App() {
                   toast={say}
                   citations={citations}
                   busy={busyItems}
-                  closedBook={closedBook}
+                  closedBook={testing}
                   onHand={onHand}
                   onAsk={ids => setAsk(ids)}
                   openCitation={openCitation}
@@ -328,7 +350,7 @@ export function App() {
               <aside className="panel" aria-label="Side panel">
                 {linked && (
                   <div className="tabs" role="tablist">
-                    <button className="tab" role="tab" aria-selected={panel === 'defense'} onClick={() => setPanel('defense')}>Defense</button>
+                    <button className="tab" role="tab" aria-selected={panel === 'defense'} onClick={() => setPanel('defense')}>Readiness</button>
                     <button className="tab" role="tab" aria-selected={panel === 'suggestions'} onClick={() => setPanel('suggestions')}>
                       Suggestions{pending ? ` (${pending})` : ''}
                     </button>
@@ -339,10 +361,14 @@ export function App() {
                     changeId={linked.id}
                     refreshKey={refreshKey}
                     citations={citations}
-                    onClosedBook={setClosedBook}
+                    testing={testing}
+                    onTesting={setTesting}
                     onError={fail}
                     onOpenCitation={openCitation}
-                    onOpenBrief={() => go({ kind: 'brief', id: linked.id })}
+                    onOpenBrief={() => {
+                      setTesting(false)
+                      go({ kind: 'brief', id: linked.id })
+                    }}
                   />
                 ) : (
                   <ProposalsPanel

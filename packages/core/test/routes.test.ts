@@ -129,8 +129,14 @@ describe('HTTP: changes, defense and exports', () => {
     const graded = await json(`/api/drills/${drill.id}/answers`, { method: 'POST', body: JSON.stringify({ question: q.id, answer: 'we reuse the v0 table because it is already migrated' }) })
     assert.equal(graded.grade.verdict, 'defended')
     assert.ok(graded.question.expected, 'revealed once answered')
-    const finished = await json(`/api/drills/${drill.id}/finish`, { method: 'POST' })
-    assert.ok(finished.readiness > 0)
+    assert.ok(s.boards.getBoard(boardId).items.some(i => i.kind === 'card' && i.status === 'defended'), 'one answer marks the board, with no finish needed')
+    assert.equal(graded.drill.finishedAt, null, 'questions are left, so the test is only paused')
+    for (const other of drill.questions.slice(1)) {
+      await json(`/api/drills/${drill.id}/answers`, { method: 'POST', body: JSON.stringify({ question: other.id, answer: 'we reuse the v0 table because it is already migrated' }) })
+    }
+    const done = await json(`/api/drills/${drill.id}`)
+    assert.ok(done.drill.finishedAt, 'the last answer finishes the test by itself')
+    assert.ok(done.drill.readiness > 0)
 
     const brief = await api(`/api/changes/${change.id}/brief?format=md`)
     assert.match(brief.headers.get('content-disposition') ?? '', /attachment; filename="defense-brief-quests\.md"/)

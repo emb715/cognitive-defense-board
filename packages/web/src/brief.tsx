@@ -8,8 +8,6 @@ import { api } from './api.ts'
 export function BriefPage({ changeId, refreshKey, onBack, onError }: { changeId: string; refreshKey: number; onBack: (board: string | null) => void; onError: (text: string) => void }) {
   const [page, setPage] = useState<string | null>(null)
   const [board, setBoard] = useState<string | null>(null)
-  const [open, setOpen] = useState(false)
-  const [peek, setPeek] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -18,7 +16,6 @@ export function BriefPage({ changeId, refreshKey, onBack, onError }: { changeId:
         if (!live) return
         setPage(html)
         setBoard(state.change.board)
-        setOpen(state.drills.some(d => d.finishedAt === null && d.answered < d.questions))
       },
       e => onError(e instanceof Error ? e.message : String(e))
     )
@@ -41,16 +38,8 @@ export function BriefPage({ changeId, refreshKey, onBack, onError }: { changeId:
             <button className="btn" onClick={() => document.querySelector<HTMLIFrameElement>('.brief-frame')?.contentWindow?.print()}>Print</button>
           </div>
         </div>
-        {open && !peek ? (
-          <div className="question">
-            <div className="question-prompt">A drill is still open</div>
-            <p className="panel-note">The brief shows the answers. Finish or end the drill first, so your answers stay your own.</p>
-            <div className="proposal-actions">
-              <button className="btn" data-variant="primary" onClick={() => onBack(board)}>Back to the drill</button>
-              <button className="btn" onClick={() => setPeek(true)}>Show the answers anyway</button>
-            </div>
-          </div>
-        ) : page ? (
+        {/* The brief holds the answers. It opens only outside test mode, so a paused test needs no gate. */}
+        {page ? (
           <iframe
             className="brief-frame"
             title="Defense brief"

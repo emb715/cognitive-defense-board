@@ -31,6 +31,12 @@ describe('toNodes', () => {
     expect(nodes[0]!.zIndex).toBeLessThan(nodes[1]!.zIndex!)
   })
 
+  test('a section moves only by its title bar, so dragging inside it pans', () => {
+    const [g, n] = nodesOf([group('g', 0, 0, 500, 500, 2), note('a', 10, 10)])
+    expect(g!.dragHandle).toBe('.frame-title')
+    expect(n!.dragHandle).toBeUndefined()
+  })
+
   test('keeps the selection it is given', () => {
     const nodes = toNodes([note('a', 0, 0), note('b', 300, 0)], new Set(['b']))
     expect(nodes.map(n => n.selected)).toEqual([false, true])

@@ -11,7 +11,8 @@
  *                  .tabs (switch between panel views), .meter (a 0–100 score), .record (one piece of
  *                  evidence in a timeline), .cite-set (a card's citations), .status-edge (defended /
  *                  shaky / can't explain on a card), .job-strip (background work), .form-row,
- *                  .question and .grade (a Defense drill), .closed-book (hides answers while drilling),
+ *                  .question and .grade (a test question), .scorecard and .more (Readiness), .test-head,
+ *                  .closed-book (hides answers while testing),
  *                  .edge-label (an arrow's label, with the sources that back it),
  *                  .card-figure (a card drawn as a diagram: .diagram for parts and flows, .sequence for lifelines,
  *                  .heat for the change map's tiles, .impact for what depends on the change,
@@ -331,7 +332,7 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 .frame-title {
   display: flex; align-items: center; gap: var(--s-2); min-width: 0;
   padding: var(--s-3) var(--s-4); font-weight: 700; font-size: var(--text-md); color: var(--ink);
-  white-space: nowrap;
+  white-space: nowrap; cursor: grab;
 }
 .frame-title-text { overflow: hidden; text-overflow: ellipsis; }
 .frame-step {
@@ -386,6 +387,15 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 .meter-value { font-size: var(--text-xl); font-weight: 700; line-height: 1; }
 .meter-bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .meter-fill { height: 100%; background: var(--accent); border-radius: inherit; }
+/* Readiness: the five questions as a compact scorecard, and the folded extras under it. */
+.scorecard { display: flex; flex-direction: column; gap: var(--s-1); }
+.score-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-2); font-size: var(--text-sm); opacity: 0.55; }
+.score-row[data-available] { opacity: 1; }
+.more { border-top: 1px solid var(--line); padding-top: var(--s-2); }
+.more > summary { cursor: pointer; font-size: var(--text-sm); color: var(--ink-2); font-weight: 600; }
+.more-body { display: flex; flex-direction: column; gap: var(--s-3); padding-top: var(--s-3); }
+/* Test mode's header: where you are, and the way out. */
+.test-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s-2); }
 
 /* One piece of evidence in a timeline, marked by the lane it came from. */
 .record { display: grid; grid-template-columns: 10px 1fr; gap: var(--s-3); padding: var(--s-2) 0; border-bottom: 1px solid var(--line); }
