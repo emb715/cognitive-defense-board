@@ -96,7 +96,7 @@ For a voiced cut, with cross-fades between scenes and a line spoken with each ca
 
 ```bash
 brew install espeak-ng                       # once; Kokoro's model downloads on first run
-node scripts/demo-video/narrate.ts           # demo-full-voice.mp4 in $DEMO_OUT
+node scripts/demo-video/narrate.ts           # demo-full-voice.mp4 and the clips (-voice) in $DEMO_OUT
 ```
 
 The voice is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open text-to-speech model run locally
