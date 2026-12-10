@@ -12,6 +12,8 @@ import { buildPack, type EvidencePack } from './pack.ts'
 import { dependentsOf, type ImpactCard } from './dependents.ts'
 import { anchorSequences } from './anchors.ts'
 import { dataHome } from '../db.ts'
+import { CONTEXT_TITLE, THREAT_TITLE, contextBody, layoutContext, layoutThreat, parseContext, threatOf } from '../context-diagrams.ts'
+import { GLOSSARY_TITLE, glossaryBody } from '../glossary.ts'
 import { HEAT_SHAPE, HEAT_TITLE, IMPACT_TITLE, TIMELINE_TITLE, episodeStats, impactStats, layoutFlow, layoutImpact, layoutSequence, layoutTimeline } from '../diagrams.ts'
 
 type Placed = ItemData & { id: string }
@@ -24,7 +26,7 @@ const HEAD = 64
 /** Roughly how tall a card must be to show its body without scrolling. */
 function cardHeight(card: Card): number {
   const lines = card.body.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 44)), 0)
-  return Math.min(480, Math.max(130, 70 + lines * 19))
+  return Math.min(480, Math.max(130, 92 + lines * 19))
 }
 
 /** A titled section: cards in rows of `cols`. Returns its items, size and the id each card got. */
@@ -96,6 +98,34 @@ const IMPACT_LEGEND = 'Left: code outside the change that depends on it, by area
 
 const TIMELINE_LEGEND = 'One column per day (per week on long changes), one row per kind of activity; bigger dots, more of it. Click a column to go to that day.'
 
+const THREAT_LEGEND = 'Dashed regions are the parts of the system you trust; actors sit outside them. Each arrow is an untrusted input crossing in, labelled with the check that stops it. Red: no check, or a known gap. Click an input to go to its card.'
+
+/** The glossary card: wide, on a row of its own, tall enough for every term. */
+const GLOSSARY_W = 2 * CARD_W + GAP
+const glossarySize = (body: string, terms: number, cites: number) => ({ w: GLOSSARY_W, h: Math.round(CHROME.head + textHeight(body, GLOSSARY_W - CHROME.pad) + terms * 6 + citesHeight(cites, GLOSSARY_W)) })
+
+/** The boundary card's body; the threat model reads Sends, Crosses into, Stopped by and Gap back from it. */
+const boundaryBody = (b: Findings['boundaries'][number]) =>
+  [b.crosses ? `Sends: ${b.crosses}` : '', b.zone ? `Crosses into: ${b.zone}` : '', `Can reach: ${orNot(b.canReach)}`, `Stopped by: ${orNot(b.check)}`, b.gap ? `Gap: ${b.gap}` : ''].filter(Boolean).join('\n')
+
+/** The system context card's body, with dependents' evidence for boxes in an area the scan found. */
+function contextCard(findings: Findings, dependents: ImpactCard[]): Card | null {
+  const c = findings.context
+  if (!c) return null
+  const body = contextBody({
+    summary: c.summary,
+    system: { name: c.system, does: c.does },
+    people: c.actors.map(a => ({ name: a.name, does: a.does, to: a.to })),
+    externals: c.neighbours.map(n => ({ name: n.name, does: n.does, to: n.to })),
+    containers: c.containers.map(k => ({ name: k.name, does: k.does, changed: k.changed }))
+  })
+  const scanned = (area?: string) => (area ? dependents.filter(d => d.area === area).flatMap(d => d.evidence.slice(0, 2)) : [])
+  const evidence = [...new Set([...c.evidence, ...[...c.actors, ...c.neighbours, ...c.containers].flatMap(x => [...x.evidence, ...scanned(x.area)])])].slice(0, 20)
+  const parsed = parseContext(body)
+  if (!parsed) return null
+  return { key: '__context', title: CONTEXT_TITLE, body, role: 'context', evidence, size: diagramSize(layoutContext(parsed), parsed.summary, evidence.length) }
+}
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 function areaCards(map: ChangeMap, findings: Findings): Card[] {
@@ -155,14 +185,26 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
     if (h) y += h + GAP * 3
   }
 
-  below(place(section('Summary', 'yellow', [{ title: 'In short', body: findings.summary || 'No summary was written.', role: 'summary', evidence: findings.summaryEvidence }], 1, 0, y)))
+  // The glossary sits under the summary: the words a reader needs before the rest.
+  const terms = findings.glossary ?? []
+  const glossary: Card[] = terms.length
+    ? (() => {
+        const body = glossaryBody(terms)
+        const evidence = [...new Set(terms.flatMap(t => t.evidence))].slice(0, 20)
+        return [{ key: '__glossary', title: GLOSSARY_TITLE, body, role: 'glossary' as const, evidence, size: glossarySize(body, terms.length, evidence.length) }]
+      })()
+    : []
+  below(place(section('Summary', 'yellow', [{ title: 'In short', body: findings.summary || 'No summary was written.', role: 'summary', evidence: findings.summaryEvidence }, ...glossary], 1, 0, y)))
 
   // How does it work? The parts and the data flow, drawn as one diagram.
   const o = findings.overview
-  if (o.parts.length) {
+  const context = contextCard(findings, dependents)
+  if (o.parts.length || context) {
     const cards: Card[] = [
+      // The system around the change first (C4 levels 1 and 2), then the change's own parts.
+      ...(context ? [context] : []),
       // The lead card draws the parts and flows as one diagram (on the board and in the brief).
-      ...(o.summary || o.flows.length
+      ...(o.parts.length && (o.summary || o.flows.length)
         ? [{ key: '__overview', title: 'How it works', body: o.summary, role: 'overview' as const, evidence: o.evidence, size: diagramSize(layoutFlow({ parts: o.parts.map(p => ({ id: p.name.toLowerCase(), name: p.name, does: p.does })), flows: o.flows.map(f => ({ from: f.from.toLowerCase(), to: f.to.toLowerCase(), label: f.carries })) }), o.summary, o.evidence.length) }]
         : []),
       ...o.parts.map(p => ({ key: p.name.toLowerCase(), title: p.name, body: `${p.does}${p.area ? `\nArea: ${p.area}` : ''}`, role: 'overview' as const, area: p.area, evidence: p.evidence }))
@@ -273,7 +315,7 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
 
   pair(
     ['Data structures', 'green', findings.dataStructures.map(d => ({ title: d.name, body: [`Shape: ${d.shape}`, `Read and written: ${orNot(d.readWrite)}`, `As load grows: ${orNot(d.cost)}`, `Why: ${orNot(d.why)}`].join('\n'), role: 'data' as const, area: d.area, evidence: d.evidence }))],
-    ['Trust boundaries', 'pink', findings.boundaries.map(b => ({ title: `If ${b.actor} is hostile`, body: [`Can reach: ${orNot(b.canReach)}`, `Stopped by: ${orNot(b.check)}`, b.gap ? `Gap: ${b.gap}` : ''].filter(Boolean).join('\n'), role: 'boundary' as const, area: b.area, evidence: b.evidence }))]
+    ['Trust boundaries', 'pink', boundaryCards(findings)]
   )
 
   pair(
@@ -316,6 +358,15 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
   return out
 }
 
+/** The boundary cards, led by the threat model drawn from them (zones, actors, inputs crossing in). */
+function boundaryCards(findings: Findings): Card[] {
+  const cards: Card[] = findings.boundaries.map(b => ({ title: `If ${b.actor} is hostile`, body: boundaryBody(b), role: 'boundary' as const, area: b.area, evidence: b.evidence }))
+  const inputs = cards.map((c, i) => threatOf({ id: String(i), title: c.title, body: c.body })).filter((t): t is NonNullable<typeof t> => t !== null)
+  if (!inputs.length) return cards
+  const evidence = [...new Set(findings.boundaries.flatMap(b => b.evidence.slice(0, 2)))].slice(0, 12)
+  return [{ title: THREAT_TITLE, body: THREAT_LEGEND, role: 'boundary', evidence, size: diagramSize(layoutThreat(inputs), THREAT_LEGEND, evidence.length) }, ...cards]
+}
+
 /** Every record a change covers, paging through the timeline. */
 export function allRecords(evidence: EvidenceStore, changeId: string): EvidenceRecord[] {
   const out: EvidenceRecord[] = []
@@ -333,7 +384,7 @@ export function packFor(evidence: EvidenceStore, changeId: string): { pack: Evid
   return { pack: buildPack(records), areas: map.areas.map(a => a.name), map, records }
 }
 
-const BUILT_ROLES = new Set(['diff', 'summary', 'overview', 'sequence', 'requirement', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study'])
+const BUILT_ROLES = new Set(['diff', 'summary', 'overview', 'sequence', 'requirement', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study', 'context', 'glossary'])
 
 /** Items a previous build placed: its sections, finding cards, their arrows, and the title. The person's own items stay. */
 export function builtItems(board: Board): string[] {

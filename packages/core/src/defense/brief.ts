@@ -1,6 +1,8 @@
 import { layoutFlow, layoutSequence } from '../diagrams.ts'
+import { layoutContext, layoutThreat, noCheck, type ContextInput } from '../context-diagrams.ts'
+import { splitTerms, type Term } from '../glossary.ts'
 import type { DiffRow } from './diffs.ts'
-import type { AnswerItem, AnswerKey, AnswerSection, Cited, Diagram, SequenceView } from './answers.ts'
+import type { AnswerItem, AnswerKey, AnswerSection, Cited, Diagram, GlossaryView, SequenceView, ThreatView } from './answers.ts'
 
 /**
  * The defense brief: one page to read before a review. Where you stand on the whiteboard test,
@@ -71,6 +73,72 @@ export function diagramSvg(d: Diagram): string {
   return `<svg class="diagram" viewBox="0 0 ${l.width} ${l.height}" role="img" aria-label="How it works: ${d.parts.length} parts and ${d.flows.length} flows"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrowhead"/></marker></defs>${edges}${nodes}</svg>`
 }
 
+/** The system context (C4 levels 1 and 2): people on top, the system's containers inside a dashed boundary, neighbours on the right. */
+export function contextSvg(c: ContextInput): string {
+  const l = layoutContext(c)
+  const box = (b: { name: string; lines: string[]; x: number; y: number; w: number; h: number }, cls: string, tip: string) =>
+    `<g class="${cls}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${cls === 'c4-person' ? 22 : 10}"/><text x="${b.x + 12}" y="${b.y + 24}" class="node-name">${esc(b.name)}</text>${b.lines
+      .map((line, i) => `<text x="${b.x + 12}" y="${b.y + 44 + i * 15}" class="node-does">${esc(line)}</text>`)
+      .join('')}<title>${esc(tip)}</title></g>`
+  const sys = l.system
+  const system = `<g class="c4-system"><rect x="${sys.x}" y="${sys.y}" width="${sys.w}" height="${sys.h}" rx="16"/><text x="${sys.x + 16}" y="${sys.y + 26}" class="node-name">${esc(sys.name)}</text>${sys.lines
+    .map((line, i) => `<text x="${sys.x + 16}" y="${sys.y + 46 + i * 15}" class="node-does">${esc(line)}</text>`)
+    .join('')}<title>${esc(`${c.system.name}${c.system.does ? `: ${c.system.does}` : ''}`)}</title></g>`
+  const edges = l.edges.map(e => `<path class="edge" d="${e.path}" marker-end="url(#c4-arrow)"/>`).join('')
+  return `<svg class="diagram c4" viewBox="0 0 ${l.width} ${l.height}" role="img" aria-label="System context: ${esc(c.system.name)}, ${c.containers.length} containers, ${c.containers.filter(k => k.changed).length} changed"><defs><marker id="c4-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrowhead"/></marker></defs>${system}${edges}${l.people
+    .map((b, i) => box(b, 'c4-person', `${c.people[i]!.name}: ${c.people[i]!.does}`))
+    .join('')}${l.containers.map((b, i) => box(b, b.changed ? 'c4-container changed' : 'c4-container', `${c.containers[i]!.name}${b.changed ? ' (changed here)' : ''}: ${c.containers[i]!.does}`)).join('')}${l.externals
+    .map((b, i) => box(b, 'c4-external', `${c.externals[i]!.name}: ${c.externals[i]!.does}`))
+    .join('')}</svg>`
+}
+
+/** The threat model: trusted zones as dashed regions, actors outside, each input crossing in with the check that stops it. Red: no check or a known gap. */
+export function threatSvg(t: ThreatView, link?: (i: number) => string): string {
+  const l = layoutThreat(t.inputs)
+  const zones = l.zones
+    .map(z => `<g class="zone"><rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="14"/><text x="${z.x + 14}" y="${z.y + 22}" class="zone-name">${esc(z.name)}</text><text x="${z.x + z.w - 14}" y="${z.y + 22}" text-anchor="end" class="zone-tag">trusted</text></g>`)
+    .join('')
+  const actors = l.actors.map(a => `<g class="hostile"><rect x="${a.x}" y="${a.y}" width="${a.w}" height="${a.h}" rx="22"/><text x="${a.x + a.w / 2}" y="${a.y + 29}" text-anchor="middle" class="node-name">${esc(a.name)}</text><title>${esc(a.name)}: outside the trust boundary</title></g>`).join('')
+  const inputs = l.inputs
+    .map((i, n) => {
+      const src = t.inputs[n]!
+      const g = `<g class="input${i.gap ? ' gap' : ''}"><path d="${i.path}" marker-end="url(#threat-arrow${i.gap ? '-gap' : ''})"/><circle cx="${i.gate.x}" cy="${i.gate.y}" r="5"/><text x="${i.label.x}" y="${i.label.y}" text-anchor="end" class="check">${esc(i.label.text)}</text><rect x="${i.box.x}" y="${i.box.y}" width="${i.box.w}" height="${i.box.h}" rx="8"/><text x="${i.box.x + 10}" y="${i.box.y + 25}" class="node-does">${esc(i.box.text)}</text><title>${esc(`${src.actor} → ${src.zone}: ${src.crosses}\nStopped by: ${src.check || 'no check'}${src.gap ? `\nGap: ${src.gap}` : ''}`)}</title></g>`
+      return link ? `<a href="${esc(link(n))}" target="_self">${g}</a>` : g
+    })
+    .join('')
+  const head = (id: string) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker>`
+  return `<svg class="diagram threat" viewBox="0 0 ${l.width} ${l.height}" role="img" aria-label="Threat model: ${t.inputs.length} untrusted inputs into ${l.zones.length} trusted zones, ${l.inputs.filter(i => i.gap).length} with a gap"><defs>${head('threat-arrow')}${head('threat-arrow-gap')}</defs>${zones}${actors}${inputs}</svg>`
+}
+
+/** The glossary: each term and what it means here. */
+function glossary(g: GlossaryView | null | undefined): string {
+  if (!g?.terms.length) return ''
+  return `<section id="glossary"><h2>Glossary</h2><dl class="glossary">${g.terms.map(t => `<dt>${esc(t.term)}</dt><dd>${esc(t.meaning)}</dd>`).join('')}</dl>${cites(g.evidence, g.evidence.length === 0)}</section>`
+}
+
+/** Where none of these tags is open, a glossary term in text gets its meaning as a tooltip. */
+const UNGLOSSED = new Set(['svg', 'code', 'pre', 'title', 'a', 'dt', 'details', 'style', 'script', 'textarea', 'h1', 'button'])
+
+/** Mark glossary terms in the brief's text (escaped HTML) with their meaning as a title tooltip. Code, links and drawings stay as they are. */
+export function glossHtml(html: string, terms: Term[]): string {
+  if (!terms.length) return html
+  const escaped = terms.map(t => ({ term: esc(t.term), meaning: t.meaning }))
+  const open: string[] = []
+  return html.replace(/<(\/?)([a-zA-Z][\w-]*)[^>]*>|[^<]+/g, (token, closing: string | undefined, tag: string | undefined) => {
+    if (tag) {
+      const name = tag.toLowerCase()
+      if (closing) {
+        if (open.at(-1) === name) open.pop()
+      } else if (UNGLOSSED.has(name) && !token.endsWith('/>')) open.push(name)
+      return token
+    }
+    if (open.length) return token
+    return splitTerms(token, escaped)
+      .map(p => (typeof p === 'string' ? p : `<span class="term" title="${esc(p.term.meaning)}">${p.text}</span>`))
+      .join('')
+  })
+}
+
 /** A sequence diagram: one lifeline per part, one numbered arrow per step, labels linking to the code. */
 export function sequenceSvg(seq: SequenceView): string {
   const l = layoutSequence(seq.steps)
@@ -118,10 +186,19 @@ function sectionHead(s: AnswerSection, n: number, tracking = true): string {
 <p class="rubric"><span>A confident answer names</span> ${esc(s.names)}. <span class="flag">Red flag:</span> ${esc(s.redFlag)}.</p>`
 }
 
+/** Where the change sits: the system around it, the changed containers marked. */
+function context(key: AnswerKey): string {
+  const c = key.context
+  if (!c) return ''
+  return `<div class="where"><h3 class="sub">Where it sits</h3>${contextSvg(c)}${c.summary ? `<p>${esc(c.summary)}</p>` : ''}${cites(c.evidence, c.evidence.length === 0)}${
+    c.containers.some(k => k.changed) ? `<p class="muted">Highlighted: the containers this change touches (${c.containers.filter(k => k.changed).map(k => esc(k.name)).join(', ')}).</p>` : ''
+  }</div>`
+}
+
 function howItWorks(s: AnswerSection, key: AnswerKey): string {
   const d = key.diagram
-  if (!d) return '<p class="muted">The board has no diagram yet. Explain the change again to draw one.</p>'
-  return `${diagramSvg(d)}
+  if (!d) return `${context(key)}<p class="muted">The board has no diagram yet. Explain the change again to draw one.</p>`
+  return `${context(key)}${key.context ? '<h3 class="sub">The change itself</h3>' : ''}${diagramSvg(d)}
 <ol class="flows">${d.flows
     .map(f => {
       const name = (id: string) => esc(d.parts.find(p => p.id === id)?.name ?? '')
@@ -155,9 +232,9 @@ ${serves}${owner}${quotes(i.evidence)}${cites(i.evidence, i.inferred)}${yours(i)
     .join('')}</div>`
 }
 
-function table(items: AnswerItem[], columns: Array<[string, (i: AnswerItem) => string, string?]>): string {
+function table(items: AnswerItem[], columns: Array<[string, (i: AnswerItem) => string, string?]>, rowId?: (n: number) => string): string {
   return `<table><thead><tr>${columns.map(([h]) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${items
-    .map(i => `<tr class="${i.status ?? ''}">${columns.map(([, get, cls]) => `<td class="${cls ?? ''}">${get(i)}</td>`).join('')}</tr>
+    .map((i, n) => `<tr class="${i.status ?? ''}"${rowId ? ` id="${esc(rowId(n))}"` : ''}>${columns.map(([, get, cls]) => `<td class="${cls ?? ''}">${get(i)}</td>`).join('')}</tr>
 <tr class="detail"><td colspan="${columns.length}">${cites(i.evidence, i.inferred)}${yours(i)}</td></tr>`)
     .join('')}</tbody></table>`
 }
@@ -168,13 +245,17 @@ function section(s: AnswerSection, n: number, key: AnswerKey): string {
   if (!s.items.length && s.kind !== 'how_it_works') body = '<p class="muted">Nothing on the board answers this yet. Explain the change again, or add the evidence (sessions, transcripts) that holds the answer.</p>'
   else if (s.kind === 'how_it_works') body = howItWorks(s, key)
   else if (s.kind === 'why_not') body = decisionLog(key) + decisions(s)
-  else if (s.kind === 'hostile')
-    body = table(s.items, [
+  else if (s.kind === 'hostile') {
+    // The picture first; when it has one input per row, each input links to its row.
+    const t = key.threat
+    const linked = t && t.inputs.length === s.items.length
+    body = (t ? `${threatSvg(t, linked ? n => `#threat-${n}` : undefined)}<p class="muted">Dashed: the parts you trust. Each arrow is an untrusted input crossing in, labelled with the check that stops it; red ones have no check or a known gap.</p>` : '') + table(s.items, [
       ['If this is hostile', i => esc(i.title.replace(/^If\s+/i, '').replace(/\s+is hostile$/i, ''))],
       ['It can reach', f('Can reach')],
       ['Stopped by', f('Stopped by')],
       ['Gap', i => (i.fields.Gap ? `<span class="gap">${esc(i.fields.Gap)}</span>` : '<span class="muted">none found</span>')]
-    ])
+    ], linked ? n => `threat-${n}` : undefined)
+  }
   else if (s.kind === 'data_structure')
     body = table(s.items, [
       ['Holds', i => `<strong>${esc(i.title)}</strong>`],
@@ -338,14 +419,15 @@ export function toBriefHtml(input: AnswerKey): string {
 </head>
 <body>
 <main>
-<header class="hero">
+${glossHtml(`<header class="hero">
 <div><p class="eyebrow">Defense brief</p><h1>${esc(key.change.name)}</h1><p class="chips">${scope.map(s => `<span class="chip">${esc(s)}</span>`).join('')}<span class="chip">${esc(day(Date.now()))}</span></p>
 ${key.summary.text ? `<p class="lead">${esc(key.summary.text)}</p>${cites(key.summary.evidence, key.summary.evidence.length === 0)}` : ''}</div>
 ${scorecard(key)}
 </header>
 <p class="bar-note">The whiteboard test: anyone can pull you aside and ask you to explain this. What counts is the reasons: the shape on one diagram, each decision and why it won, the trust boundaries, the failure modes and how you would notice them. Not recall.</p>
+${glossary(key.glossary)}
 ${key.five.map((s, i) => section(s, i + 1, key)).join('\n')}
-${rest}
+${rest}`, key.glossary?.terms ?? [])}
 <footer><p class="muted">${key.tracking ? `${key.drills.length} test${key.drills.length === 1 ? '' : 's'}${key.drills.length ? `, latest ${day(key.drills[0]!.startedAt)}` : ''}. ` : ''}Every claim links to its evidence; anything with none says “inferred”. Made by Cognitive Defense Board.</p></footer>
 </main>
 </body>
@@ -361,12 +443,29 @@ export function toBriefMarkdown(input: AnswerKey): string {
   const your = (i: AnswerItem) =>
     i.latest ? `\n  - _Your answer (${STATUS[i.latest.grade.verdict]}, ${pct(i.latest.grade.score)}):_ ${i.latest.answer.replace(/\n/g, ' ')}${i.latest.grade.missed.length ? `\n  - _Missed:_ ${i.latest.grade.missed.join('; ')}` : ''}` : ''
   const out = [`# Defense brief: ${key.change.name}`, '', ...(key.tracking ? [`**Readiness ${key.readiness}%** · ${key.five.filter(s => s.status === 'defended').length} of 5 defended`, ''] : []), key.summary.text + cl(key.summary.evidence, !key.summary.evidence.length), '']
+  if (key.glossary?.terms.length) out.push('## Glossary', '', ...key.glossary.terms.map(t => `- **${t.term}**: ${t.meaning}`), '')
   if (key.tracking) out.push('| Question | Status |', '|---|---|', ...key.five.map(s => `| ${s.ask} | ${s.available ? STATUS[s.status] : 'Not on the board'} |`), '')
   key.five.forEach((s, n) => {
     out.push(`## ${n + 1}. ${s.ask}`, '', `_A confident answer names ${s.names}. Red flag: ${s.redFlag}._`, '')
     if (s.kind === 'why_not' && key.requirements.length) {
       out.push('**What was asked for, and what answered it**', '', ...key.requirements.map(q => `- **${q.id}** (${q.by}): ${q.text} → ${q.decisions.length ? q.decisions.join('; ') : '_nothing_'}`), '')
       if (key.unasked.length) out.push(`**Decided on the agent's own initiative:** ${key.unasked.join('; ')}`, '')
+    }
+    if (s.kind === 'how_it_works' && key.context) {
+      const c = key.context
+      out.push(
+        `**Where it sits:** ${c.system.name}${c.system.does ? `, ${c.system.does}` : ''}${cl(c.evidence, !c.evidence.length)}`,
+        '',
+        ...c.people.map(p => `- Person **${p.name}**: ${p.does}${p.to ? ` → ${p.to}` : ''}`),
+        ...c.containers.map(k => `- Container **${k.name}**${k.changed ? ' _(changed here)_' : ''}: ${k.does}`),
+        ...c.externals.map(e => `- Neighbour **${e.name}**: ${e.does}${e.to ? ` ← ${e.to}` : ''}`),
+        '',
+        c.summary,
+        ''
+      )
+    }
+    if (s.kind === 'hostile' && key.threat) {
+      out.push('**Inputs crossing a trust boundary**', '', ...key.threat.inputs.map(t => `- ${t.actor} → ${t.zone}: ${t.crosses}. Stopped by: ${noCheck(t.check) ? '**no check**' : t.check}${t.gap ? `. **Gap:** ${t.gap}` : ''}`), '')
     }
     if (s.kind === 'how_it_works' && key.sequences.length) {
       for (const seq of key.sequences) {
@@ -498,6 +597,28 @@ th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacin
 td { padding: 10px 8px 4px; vertical-align: top; }
 tr.detail td { padding: 0 8px 12px; border-bottom: 1px solid var(--line); }
 .gap { color: var(--bad); font-weight: 600; }
+.term { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.glossary { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
+.glossary dt { font: 600 13px ui-monospace, monospace; color: var(--ink); text-transform: none; letter-spacing: 0; }
+.where { display: flex; flex-direction: column; gap: 8px; }
+.c4-system rect { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.c4-person rect, .c4-external rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+.c4-external rect { stroke-dasharray: 3 3; }
+.c4-container rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.c4-container.changed rect { fill: color-mix(in srgb, var(--accent) 16%, var(--surface)); stroke: var(--accent); stroke-width: 2.5; }
+.zone rect { fill: color-mix(in srgb, var(--ok) 6%, transparent); stroke: var(--ok); stroke-width: 1.5; stroke-dasharray: 7 5; }
+.zone-name { font-weight: 700; font-size: 13px; fill: var(--ink); }
+.zone-tag { font-size: 11px; fill: var(--ok); text-transform: uppercase; letter-spacing: .06em; }
+.hostile rect { fill: color-mix(in srgb, var(--bad) 10%, var(--surface)); stroke: var(--bad); stroke-width: 1.5; }
+.input path { fill: none; stroke: var(--accent); stroke-width: 1.8; }
+.input circle { fill: var(--accent); }
+.input rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+.input .check { font-size: 11.5px; fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.input.gap path { stroke: var(--bad); stroke-dasharray: 5 4; }
+.input.gap circle { fill: var(--bad); }
+.input.gap .check { fill: var(--bad); font-weight: 700; }
+#threat-arrow path { fill: var(--accent); } #threat-arrow-gap path { fill: var(--bad); }
+a .input:hover rect { stroke: var(--accent); }
 .cites { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
 .cite { padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font: 11.5px/1.6 ui-monospace, monospace; color: var(--accent); text-decoration: none; background: var(--surface); }
 .cite.studied { border-color: var(--ok); color: var(--ok); }
