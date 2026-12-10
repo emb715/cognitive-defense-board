@@ -312,3 +312,190 @@ export function layoutTimeline(episodes: Array<{ id: string; label: string; stat
   }))
   return { width: LEFT + episodes.length * COL + 20, height: TOP + lanes.length * LANE + 10, lanes, columns }
 }
+
+// --- how the options compare -------------------------------------------------------------------
+
+/** The Decisions section's lead card: one matrix per decision, drawn from the decision cards beside it. */
+export const OPTIONS_TITLE = 'How the options compare'
+export const RATINGS = ['good', 'ok', 'poor'] as const
+export type Rating = (typeof RATINGS)[number]
+export type OptionColumn = { name: string; chosen: boolean; inferred: boolean; cells: Array<{ rating?: Rating; note: string }> }
+/** Options as columns, criteria as rows; `cells[i]` of an option is its standing on `criteria[i]`. */
+export type OptionsMatrix = { criteria: string[]; options: OptionColumn[] }
+
+const COMPARED = 'Compared on: '
+const OPTION = '▸ '
+/** One piece of a matrix line: no separators or line breaks inside it. */
+const piece = (text: string) => text.replace(/\s*\|\s*/g, ' / ').replace(/\s+/g, ' ').trim()
+
+/** The lines a decision card carries for its matrix: `Compared on: A | B`, then `▸ Name (chosen): good, note | ok`. */
+export function optionsLines(m: OptionsMatrix): string[] {
+  if (m.criteria.length < 2 || m.options.length < 2) return []
+  return [
+    COMPARED + m.criteria.map(piece).join(' | '),
+    ...m.options.map(o => {
+      const flags = [o.chosen ? 'chosen' : '', o.inferred ? 'inferred' : ''].filter(Boolean).join('; ')
+      const name = piece(o.name).replace(/^▸\s*/, '').replace(/:\s/g, ' - ').replace(/\(/g, '[').replace(/\)/g, ']')
+      const cells = m.criteria.map((_, i) => {
+        const c = o.cells[i]
+        const note = piece(c?.note ?? '')
+        return c?.rating ? `${c.rating}${note ? `, ${note}` : ''}` : note ? `?, ${note}` : '?'
+      })
+      return `${OPTION}${name}${flags ? ` (${flags})` : ''}: ${cells.join(' | ')}`
+    })
+  ]
+}
+
+/** A decision card's matrix read back from its body, or null when it has none (or an edit broke it). */
+export function parseOptions(body: string): OptionsMatrix | null {
+  const lines = body.split('\n')
+  const head = lines.find(l => l.startsWith(COMPARED))
+  if (!head) return null
+  const criteria = head.slice(COMPARED.length).split(' | ').map(s => s.trim()).filter(Boolean)
+  const options: OptionColumn[] = []
+  for (const line of lines) {
+    const m = /^▸ (.+?)(?: \(([a-z; ]+)\))?: (.*)$/.exec(line)
+    if (!m) continue
+    const flags = (m[2] ?? '').split(';').map(s => s.trim())
+    const cells = m[3]!.split(' | ').map(cell => {
+      const r = /^(good|ok|poor|\?)(?:,\s*(.*))?$/i.exec(cell.trim())
+      if (!r) return { note: cell.trim() }
+      const rating = r[1]!.toLowerCase()
+      const note = (r[2] ?? '').trim()
+      return rating === '?' ? { note } : { rating: rating as Rating, note }
+    })
+    options.push({ name: m[1]!.trim(), chosen: flags.includes('chosen'), inferred: flags.includes('inferred'), cells: criteria.map((_, i) => cells[i] ?? { note: '' }) })
+  }
+  return criteria.length >= 2 && options.length >= 2 ? { criteria, options } : null
+}
+
+export type OptionsBlock = {
+  id: string
+  title: string
+  redFlag: boolean
+  y: number
+  height: number
+  /** The chosen option's column, outlined from its header to the last row. */
+  chosen?: { x: number; y: number; w: number; h: number }
+  header: Array<{ x: number; y: number; w: number; h: number; lines: string[]; name: string; chosen: boolean; inferred: boolean }>
+  rows: Array<{ y: number; h: number; label: string[]; criterion: string; cells: Array<{ x: number; w: number; rating?: Rating; note: string; text: string; option: string }> }>
+}
+export type OptionsLayout = { width: number; height: number; label: number; blocks: OptionsBlock[] }
+
+/** One compact matrix per decision, stacked: a title line, option headers, then a row per criterion. */
+export function layoutOptions(decisions: Array<{ id: string; title: string; matrix: OptionsMatrix; redFlag: boolean }>): OptionsLayout {
+  const LABEL = 170
+  const COL = 150
+  const TITLE = 30
+  const HEAD = 44
+  const ROW = 38
+  const GAP = 26
+  const cols = Math.max(2, ...decisions.map(d => d.matrix.options.length))
+  const width = 20 + LABEL + cols * COL + 20
+  let y = 12
+  const blocks = decisions.map(d => {
+    const top = y
+    const headY = top + TITLE
+    const header = d.matrix.options.map((o, i) => ({ x: 20 + LABEL + i * COL, y: headY, w: COL, h: HEAD, lines: wrapText(o.name, 19, 2), name: o.name, chosen: o.chosen, inferred: o.inferred }))
+    const rows = d.matrix.criteria.map((c, r) => ({
+      y: headY + HEAD + r * ROW,
+      h: ROW,
+      label: wrapText(c, 24, 2),
+      criterion: c,
+      cells: d.matrix.options.map((o, i) => {
+        const cell = o.cells[r] ?? { note: '' }
+        return { x: 20 + LABEL + i * COL, w: COL, rating: cell.rating, note: cell.note, text: short(cell.rating ? `${cell.rating}${cell.note ? ` · ${cell.note}` : ''}` : cell.note || 'not assessed', 22), option: o.name }
+      })
+    }))
+    const height = TITLE + HEAD + rows.length * ROW
+    const i = d.matrix.options.findIndex(o => o.chosen)
+    y += height + GAP
+    return { id: d.id, title: short(d.title, 80), redFlag: d.redFlag, y: top, height, chosen: i >= 0 ? { x: 20 + LABEL + i * COL, y: headY, w: COL, h: HEAD + rows.length * ROW } : undefined, header, rows }
+  })
+  return { width, height: Math.max(60, y - GAP + 12), label: LABEL, blocks }
+}
+
+// --- risk matrix -------------------------------------------------------------------------------
+
+/** The risks section's lead card: a likelihood × impact grid, drawn from the risk cards beside it. */
+export const RISK_TITLE = 'Risk matrix'
+export const LEVELS = ['low', 'medium', 'high'] as const
+export type Level = (typeof LEVELS)[number]
+export type RiskKind = 'risk' | 'loose_end' | 'follow_up'
+
+/** The lines a risk card carries for the grid. */
+export function riskLines(likelihood?: Level, impact?: Level): string[] {
+  return [likelihood ? `Likelihood: ${likelihood}` : '', impact ? `Impact: ${impact}` : ''].filter(Boolean)
+}
+
+/** A risk card's likelihood and impact, read back from its body. */
+export function riskLevels(body: string): { likelihood?: Level; impact?: Level } {
+  const level = (label: string) => {
+    const v = new RegExp(`^${label}: (low|medium|high)\\s*$`, 'im').exec(body)?.[1]?.toLowerCase()
+    return v as Level | undefined
+  }
+  return { likelihood: level('Likelihood'), impact: level('Impact') }
+}
+
+export type RiskLayout = {
+  width: number
+  height: number
+  /** Nine cells; `heat` 0 (low × low) to 4 (high × high). */
+  cells: Array<{ likelihood: Level; impact: Level; x: number; y: number; w: number; h: number; heat: number }>
+  xTicks: Array<{ label: string; x: number; y: number }>
+  yTicks: Array<{ label: string; x: number; y: number }>
+  xTitle: { x: number; y: number }
+  yTitle: { x: number; y: number }
+  /** `n` is the risk's place in the input (1-based), so a list beside the grid can share the numbers. */
+  dots: Array<{ id: string; n: number; kind: RiskKind; title: string; label: string; x: number; y: number }>
+  /** Cells holding more dots than fit: how many more. */
+  more: Array<{ x: number; y: number; text: string }>
+  /** Risks without both a likelihood and an impact: not placed. */
+  unrated: number
+}
+
+/** Likelihood left to right, impact bottom to top; each risk a labelled dot in its cell, listed down the cell. */
+export function layoutRiskMatrix(risks: Array<{ id: string; title: string; kind: RiskKind; likelihood?: Level; impact?: Level }>): RiskLayout {
+  const LEFT = 110
+  const TOP = 16
+  const W = 230
+  const H = 120
+  const FIT = 4
+  const width = LEFT + 3 * W + 16
+  const height = TOP + 3 * H + 56
+  const at = (l: Level, i: Level) => ({ x: LEFT + LEVELS.indexOf(l) * W, y: TOP + (2 - LEVELS.indexOf(i)) * H })
+  const cells = LEVELS.flatMap(i => LEVELS.map(l => ({ likelihood: l, impact: i, ...at(l, i), w: W, h: H, heat: LEVELS.indexOf(l) + LEVELS.indexOf(i) })))
+  const dots: RiskLayout['dots'] = []
+  const more: RiskLayout['more'] = []
+  const count = new Map<string, number>()
+  risks.forEach((r, n) => {
+    if (!r.likelihood || !r.impact) return
+    const key = `${r.likelihood}/${r.impact}`
+    const k = count.get(key) ?? 0
+    count.set(key, k + 1)
+    if (k >= FIT) return
+    const c = at(r.likelihood, r.impact)
+    dots.push({ id: r.id, n: n + 1, kind: r.kind, title: r.title, label: short(r.title, 26), x: c.x + 22, y: c.y + 22 + k * 24 })
+  })
+  for (const [key, n] of count) {
+    if (n <= FIT) continue
+    const [l, i] = key.split('/') as [Level, Level]
+    const c = at(l, i)
+    // The last fitted row makes way for the count.
+    const last = dots.filter(d => d.x === c.x + 22 && d.y === c.y + 22 + (FIT - 1) * 24)
+    for (const d of last) dots.splice(dots.indexOf(d), 1)
+    more.push({ x: c.x + 14, y: c.y + 22 + (FIT - 1) * 24 + 4, text: `+${n - FIT + 1} more` })
+  }
+  return {
+    width,
+    height,
+    cells,
+    xTicks: LEVELS.map((l, i) => ({ label: l, x: LEFT + i * W + W / 2, y: TOP + 3 * H + 20 })),
+    yTicks: LEVELS.map((l, i) => ({ label: l, x: LEFT - 12, y: TOP + (2 - i) * H + H / 2 + 4 })),
+    xTitle: { x: LEFT + (3 * W) / 2, y: TOP + 3 * H + 44 },
+    yTitle: { x: 12, y: TOP + 14 },
+    dots,
+    more,
+    unrated: risks.filter(r => !r.likelihood || !r.impact).length
+  }
+}

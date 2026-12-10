@@ -21,6 +21,8 @@ const actions = (extra: Partial<NodeActions> = {}): NodeActions => ({
   heatFor: () => undefined,
   impactFor: () => undefined,
   timelineFor: () => undefined,
+  optionsFor: () => undefined,
+  risksFor: () => undefined,
   focus: vi.fn(),
   comments: {},
   openComments: vi.fn(),

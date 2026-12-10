@@ -1,4 +1,4 @@
-import { HEAT_TITLE, TIMELINE_TITLE, areaStats, episodeStats } from '../../core/src/diagrams.ts'
+import { HEAT_TITLE, OPTIONS_TITLE, RISK_TITLE, TIMELINE_TITLE, areaStats, episodeStats } from '../../core/src/diagrams.ts'
 import type { Item } from '../../core/src/types.ts'
 import type { Work } from './api.ts'
 import { scopeChips } from './changes.tsx'
@@ -11,7 +11,7 @@ export function summarize(items: Item[]) {
   const areas = cards.filter(c => c.role === 'area' && c.title !== HEAT_TITLE)
   const stats = areas.map(a => areaStats(a.body)).filter((s): s is NonNullable<typeof s> => s !== null)
   const days = cards.filter(c => c.role === 'timeline' && c.title !== TIMELINE_TITLE)
-  const count = (...roles: string[]) => cards.filter(c => c.role && roles.includes(c.role)).length
+  const count = (...roles: string[]) => cards.filter(c => c.role && roles.includes(c.role) && c.title !== OPTIONS_TITLE && c.title !== RISK_TITLE).length
   const sections = items
     .filter((i): i is Extract<Item, { kind: 'group' }> => i.kind === 'group')
     .sort((a, b) => a.y - b.y || a.x - b.x)

@@ -1,4 +1,7 @@
-import { HEAT_SHAPE, HEAT_TITLE, LANES, areaStats, episodeStats, impactStats, layoutFlow, layoutImpact, layoutTimeline, layoutSequence, layoutTreemap, parseSequence, type FlowInput } from '../../core/src/diagrams.ts'
+import {
+  HEAT_SHAPE, HEAT_TITLE, LANES, areaStats, episodeStats, impactStats, layoutFlow, layoutImpact, layoutOptions, layoutRiskMatrix, layoutTimeline, layoutSequence, layoutTreemap, parseOptions, parseSequence, riskLevels,
+  type FlowInput, type Level, type OptionsMatrix, type RiskKind
+} from '../../core/src/diagrams.ts'
 import { splitHunks } from '../../core/src/defense/diffs.ts'
 import type { KeyboardEvent } from 'react'
 import type { Item } from '../../core/src/types.ts'
@@ -246,6 +249,111 @@ export function TimelineStrip({ episodes, go }: { episodes: Episode[]; go: (id: 
             </g>
           ))}
         </g>
+      ))}
+    </svg>
+  )
+}
+
+export type ComparedDecision = { id: string; title: string; matrix: OptionsMatrix; redFlag: boolean }
+
+/** For the Decisions section's matrix card: the decision cards in its section that carry a matrix, in board order. */
+export function optionsFor(items: Item[], lead: Item): ComparedDecision[] {
+  if (lead.kind !== 'card') return []
+  return items
+    .filter((i): i is Extract<Item, { kind: 'card' }> => i.kind === 'card' && i.role === 'decision' && i.id !== lead.id && i.group === lead.group)
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .flatMap(c => {
+      const matrix = parseOptions(c.body)
+      return matrix ? [{ id: c.id, title: c.title, matrix, redFlag: /Red flag: the agent picked it/.test(c.body) }] : []
+    })
+}
+
+const RATING_MARK = { good: '●', ok: '◐', poor: '○' } as const
+
+/** One matrix per decision: options across (the chosen one outlined), criteria down. A decision's title goes to its card. */
+export function OptionsMatrices({ decisions, go }: { decisions: ComparedDecision[]; go: (id: string) => void }) {
+  const l = layoutOptions(decisions)
+  return (
+    <svg className="options" viewBox={`0 0 ${l.width} ${l.height}`} role="img" aria-label={`${decisions.length} decision${decisions.length === 1 ? '' : 's'} compared option by option`}>
+      {l.blocks.map(b => (
+        <g key={b.id} className="decision-matrix">
+          <g className="decision-title" role="button" tabIndex={0} aria-label={`${b.title}: go to its card`} onClick={() => go(b.id)} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go(b.id))}>
+            <title>{`${decisions.find(d => d.id === b.id)?.title}\nClick to go to its card`}</title>
+            <rect className="hit" x={14} y={b.y} width={l.width - 28} height={24} rx={6} />
+            <text x={20} y={b.y + 17}>{b.title}</text>
+            {b.redFlag && (
+              <text x={l.width - 20} y={b.y + 17} textAnchor="end" className="red-flag">⚑ the agent picked it</text>
+            )}
+          </g>
+          {b.rows.map((r, i) => (
+            <g key={r.criterion} className="criterion">
+              <rect className="row-band" data-odd={i % 2 ? true : undefined} x={20} y={r.y} width={l.width - 40} height={r.h} />
+              {r.label.map((line, k) => (
+                <text key={k} x={28} y={r.y + (r.label.length > 1 ? 15 : 23) + k * 14} className="criterion-name">{line}</text>
+              ))}
+              {r.cells.map(c => (
+                <g key={c.option} className="cell" data-rating={c.rating ?? 'none'}>
+                  <title>{`${c.option} on ${r.criterion}: ${c.rating ?? 'not assessed'}${c.note ? `, ${c.note}` : ''}`}</title>
+                  <text x={c.x + 10} y={r.y + 23}>{c.rating ? `${RATING_MARK[c.rating]} ${c.text}` : c.text}</text>
+                </g>
+              ))}
+            </g>
+          ))}
+          {b.header.map(h => (
+            <g key={h.name} className="option" data-chosen={h.chosen ? true : undefined} data-inferred={h.inferred ? true : undefined}>
+              <title>{`${h.name}${h.chosen ? ' (chosen)' : ''}${h.inferred ? '\nNo evidence backs this option: inferred' : ''}`}</title>
+              {h.lines.map((line, k) => (
+                <text key={k} x={h.x + 10} y={h.y + (h.lines.length > 1 ? 17 : 26) + k * 15}>{line}</text>
+              ))}
+            </g>
+          ))}
+          {b.chosen && <rect className="chosen" x={b.chosen.x + 2} y={b.chosen.y + 2} width={b.chosen.w - 4} height={b.chosen.h - 4} rx={8} />}
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+export type PlacedRisk = { id: string; title: string; kind: RiskKind; likelihood?: Level; impact?: Level }
+const KIND_PREFIX = /^(Risk|Loose end|Follow-up): /
+
+/** For the risks section's grid card: the risk, loose-end and follow-up cards in its section, in board order. */
+export function risksFor(items: Item[], lead: Item): PlacedRisk[] {
+  if (lead.kind !== 'card') return []
+  return items
+    .filter((i): i is Extract<Item, { kind: 'card' }> => i.kind === 'card' && (i.role === 'risk' || i.role === 'loose_end' || i.role === 'follow_up') && i.id !== lead.id && i.group === lead.group)
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map(c => ({ id: c.id, title: c.title.replace(KIND_PREFIX, ''), kind: c.role as RiskKind, ...riskLevels(c.body) }))
+}
+
+const KIND_NAME = { risk: 'Risk', loose_end: 'Loose end', follow_up: 'Follow-up' } as const
+
+/** Likelihood across, impact up; each risk a numbered dot with its name. A dot goes to its card. */
+export function RiskMatrix({ risks, go }: { risks: PlacedRisk[]; go: (id: string) => void }) {
+  const l = layoutRiskMatrix(risks)
+  return (
+    <svg className="risk-grid" viewBox={`0 0 ${l.width} ${l.height}`} role="img" aria-label={`${l.dots.length} of ${risks.length} risks placed by likelihood and impact`}>
+      {l.cells.map(c => (
+        <rect key={`${c.likelihood}/${c.impact}`} className="zone" data-heat={c.heat} x={c.x + 2} y={c.y + 2} width={c.w - 4} height={c.h - 4} rx={8} />
+      ))}
+      {l.xTicks.map(t => (
+        <text key={`x${t.label}`} x={t.x} y={t.y} textAnchor="middle" className="tick">{t.label}</text>
+      ))}
+      {l.yTicks.map(t => (
+        <text key={`y${t.label}`} x={t.x} y={t.y} textAnchor="end" className="tick">{t.label}</text>
+      ))}
+      <text x={l.xTitle.x} y={l.xTitle.y} textAnchor="middle" className="axis">Likelihood →</text>
+      <text x={l.yTitle.x} y={l.yTitle.y} className="axis">↑ Impact</text>
+      {l.dots.map(d => (
+        <g key={d.id} className="risk-dot" data-kind={d.kind} role="button" tabIndex={0} aria-label={`${d.n}. ${KIND_NAME[d.kind]}: ${d.title}`} onClick={() => go(d.id)} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go(d.id))}>
+          <title>{`${d.n}. ${KIND_NAME[d.kind]}: ${d.title}\nClick to go to its card`}</title>
+          {d.kind === 'follow_up' ? <rect x={d.x - 9} y={d.y - 9} width={18} height={18} rx={3} /> : <circle cx={d.x} cy={d.y} r={9} />}
+          <text x={d.x} y={d.y + 4} textAnchor="middle" className="dot-n">{d.n}</text>
+          <text x={d.x + 16} y={d.y + 4} className="dot-label">{d.label}</text>
+        </g>
+      ))}
+      {l.more.map(m => (
+        <text key={`${m.x}/${m.y}`} x={m.x} y={m.y} className="more">{m.text}</text>
       ))}
     </svg>
   )

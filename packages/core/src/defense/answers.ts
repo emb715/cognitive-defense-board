@@ -5,7 +5,7 @@ import type { EvidenceRecord } from '../evidence/types.ts'
 import type { Board, CardItem, DefenseStatus, Item } from '../types.ts'
 import { allRecords } from '../whathappened/build.ts'
 import { changeMap, episodes, type Episode } from '../whathappened/analyze.ts'
-import { IMPACT_TITLE, parseSequence } from '../diagrams.ts'
+import { IMPACT_TITLE, OPTIONS_TITLE, RISK_TITLE, parseSequence } from '../diagrams.ts'
 import { diffsOf, type FileDiff } from './diffs.ts'
 import { DefenseStore, FIVE, RUBRIC, makeQuestions, type AreaStanding, type Grade, type QuestionKind, type QuestionStanding } from './defense.ts'
 
@@ -26,6 +26,8 @@ export type AnswerItem = {
   fields: Fields
   body: string
   status?: DefenseStatus
+  /** The card's role (a risk, a loose end, a follow-up...). */
+  role?: string
   /** Whose reason a decision rests on, read from the card. */
   owner?: 'person' | 'reviewer' | 'agent' | 'unclear'
   evidence: Cited[]
@@ -135,7 +137,8 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
     return own.sort((a, b) => b.at - a.at)[0]
   }
 
-  const cards = board.items.filter((i): i is Item & CardItem => i.kind === 'card')
+  // Diagram lead cards (the options matrix, the risk matrix) are drawn from the others, not answers themselves.
+  const cards = board.items.filter((i): i is Item & CardItem => i.kind === 'card' && !(i.role === 'decision' && i.title === OPTIONS_TITLE) && !(i.role === 'risk' && i.title === RISK_TITLE))
   const item = (c: Item & CardItem, kind?: QuestionKind): AnswerItem => {
     const q = kind ? questionFor(c, kind) : undefined
     const ev = citeAll(c.evidence)
@@ -147,6 +150,7 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
       fields: fieldsOf(c.body),
       body: c.body,
       status: c.status,
+      role: c.role,
       owner: c.role === 'decision' ? ownerOf(c.body) : undefined,
       evidence: ev,
       inferred: ev.length === 0,

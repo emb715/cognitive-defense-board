@@ -12,7 +12,10 @@ import { buildPack, type EvidencePack } from './pack.ts'
 import { dependentsOf, type ImpactCard } from './dependents.ts'
 import { anchorSequences } from './anchors.ts'
 import { dataHome } from '../db.ts'
-import { HEAT_SHAPE, HEAT_TITLE, IMPACT_TITLE, TIMELINE_TITLE, episodeStats, impactStats, layoutFlow, layoutImpact, layoutSequence, layoutTimeline } from '../diagrams.ts'
+import {
+  HEAT_SHAPE, HEAT_TITLE, IMPACT_TITLE, OPTIONS_TITLE, RISK_TITLE, TIMELINE_TITLE, episodeStats, impactStats, layoutFlow, layoutImpact, layoutOptions, layoutRiskMatrix, layoutSequence, layoutTimeline, optionsLines, riskLines,
+  type OptionsMatrix
+} from '../diagrams.ts'
 
 type Placed = ItemData & { id: string }
 /** `size`: a card drawn as a diagram, sized to it; it takes a row of its own. */
@@ -95,6 +98,27 @@ function heatSize(w: number): { w: number; h: number } {
 const IMPACT_LEGEND = 'Left: code outside the change that depends on it, by area. Right: the changed areas it reaches into. Thicker lines, more places. Click an area to go to its card.'
 
 const TIMELINE_LEGEND = 'One column per day (per week on long changes), one row per kind of activity; bigger dots, more of it. Click a column to go to that day.'
+
+const OPTIONS_LEGEND = 'Each decision as a matrix: its options across, what they were weighed on down. The outlined column is what was chosen; a red flag marks a choice only the agent argued for. Click a decision to go to its card.'
+
+const RISK_LEGEND = 'Each risk is a dot, placed by how likely it is to bite (across) and how bad it would be (up); numbered in the order of the cards below. Filled dots are risks, rings are loose ends, squares are follow-ups. Click one to go to its card.'
+
+/** A decision's options and criteria as the matrix its card carries, or null without them. */
+export function decisionMatrix(d: Findings['decisions'][number]): OptionsMatrix | null {
+  if (!d.criteria || !d.options || d.criteria.length < 2 || d.options.length < 2) return null
+  return {
+    criteria: d.criteria,
+    options: d.options.map(o => ({
+      name: o.name,
+      chosen: o.chosen,
+      inferred: o.inferred,
+      cells: d.criteria!.map(c => {
+        const r = o.ratings.find(x => x.criterion === c)
+        return r ? { rating: r.rating, note: r.note } : { note: '' }
+      })
+    }))
+  }
+}
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -252,13 +276,15 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
   if (findings.decisions.length) {
     const serves = (d: Findings['decisions'][number]) =>
       findings.requirements.length === 0 ? '' : d.serves.length ? `Serves: ${d.serves.join(', ')}` : 'Serves: nothing that was asked for. The agent decided this on its own.'
-    const cards: Card[] = findings.decisions.map(d => ({
+    const matrices = findings.decisions.map(decisionMatrix)
+    const cards: Card[] = findings.decisions.map((d, i) => ({
       title: d.title,
       body: [
         `Decided: ${d.decided}`,
         `Options: ${d.alternatives.length ? d.alternatives.join('; ') : 'no alternatives recorded'}`,
         `Why it won: ${orNot(d.why)}`,
         `Trade-offs: ${d.tradeoffs.length ? d.tradeoffs.join('; ') : 'none recorded'}`,
+        ...(matrices[i] ? optionsLines(matrices[i]!) : []),
         serves(d),
         OWNER_LABEL[d.owner]
       ]
@@ -266,8 +292,15 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
         .join('\n'),
       role: 'decision',
       area: d.area,
-      evidence: d.evidence
+      // An option's own citations back its column of the matrix.
+      evidence: [...new Set([...d.evidence, ...(matrices[i] ? (d.options ?? []).flatMap(o => o.evidence) : [])])]
     }))
+    // A matrix per compared decision first (drawn from the decision cards it leads).
+    const compared = findings.decisions.flatMap((d, i) => (matrices[i] ? [{ id: String(i), title: d.title, matrix: matrices[i]!, redFlag: d.owner === 'agent' }] : []))
+    if (compared.length) {
+      const evidence = [...new Set(compared.flatMap(c => cards[Number(c.id)]!.evidence.slice(0, 2)))].slice(0, 12)
+      cards.unshift({ title: OPTIONS_TITLE, body: OPTIONS_LEGEND, role: 'decision', evidence, size: diagramSize(layoutOptions(compared), OPTIONS_LEGEND, evidence.length) })
+    }
     below(place(section('Decisions', 'purple', cards, 3, 0, y)))
   }
 
@@ -281,7 +314,13 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
     ['Invariants and contracts', 'green', findings.invariants.map(i => ({ title: i.title, body: `Relies on: ${i.reliesOn}\nBreaks if: ${orNot(i.breaksIf)}`, role: 'invariant' as const, area: i.area, evidence: i.evidence }))]
   )
 
-  const risks: Card[] = findings.risks.map(r => ({ title: `${KIND_LABEL[r.kind]}: ${r.title}`, body: r.detail || r.title, role: r.kind, area: r.area, evidence: r.evidence }))
+  const risks: Card[] = findings.risks.map(r => ({ title: `${KIND_LABEL[r.kind]}: ${r.title}`, body: [r.detail || r.title, ...riskLines(r.likelihood, r.impact)].join('\n'), role: r.kind, area: r.area, evidence: r.evidence }))
+  // A grid first, when any risk is rated: likelihood across, impact up (drawn from the cards it leads).
+  if (findings.risks.some(r => r.likelihood && r.impact)) {
+    const evidence = [...new Set(findings.risks.flatMap(r => r.evidence.slice(0, 2)))].slice(0, 12)
+    const l = layoutRiskMatrix(findings.risks.map((r, i) => ({ id: String(i), title: r.title, kind: r.kind, likelihood: r.likelihood, impact: r.impact })))
+    risks.unshift({ title: RISK_TITLE, body: RISK_LEGEND, role: 'risk', evidence, size: diagramSize(l, RISK_LEGEND, evidence.length) })
+  }
   if (risks.length) below(place(section('Risks, loose ends and follow-ups', 'pink', risks, 3, 0, y)))
 
   if (findings.planVsActual.length) {

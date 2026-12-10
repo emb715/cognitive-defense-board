@@ -5,7 +5,7 @@ import type { FlowInput } from '../../core/src/diagrams.ts'
 import type { CitationInfo } from './api.ts'
 import { previewProps } from './cite-preview.tsx'
 import { shortText } from './scan.ts'
-import { DiffView, FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, TimelineStrip, type Episode, type HeatTile, type impactFor } from './diagrams.tsx'
+import { DiffView, FlowDiagram, HeatMap, ImpactGraph, OptionsMatrices, RiskMatrix, SequenceDiagram, TimelineStrip, type ComparedDecision, type Episode, type HeatTile, type PlacedRisk, type impactFor } from './diagrams.tsx'
 
 /** What a node can ask the board to do. Provided once by the canvas. */
 export type NodeActions = {
@@ -28,6 +28,10 @@ export type NodeActions = {
   impactFor: (id: string) => ReturnType<typeof impactFor> | undefined
   /** The days a timeline strip card draws, if it is one. */
   timelineFor: (id: string) => Episode[] | undefined
+  /** The decisions a Decisions matrix card draws, if it is one. */
+  optionsFor: (id: string) => ComparedDecision[] | undefined
+  /** The risks a risk-matrix card places, if it is one. */
+  risksFor: (id: string) => PlacedRisk[] | undefined
   /** Move the view to an item. */
   focus: (id: string) => void
   /** Open comments on each item, for its badge. */
@@ -238,7 +242,7 @@ const CITED_ROLES = new Set<CardRole>(['diff', 'overview', 'sequence', 'requirem
 const STATUS_LABEL = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" } as const
 
 export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
-  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, heatFor, impactFor, timelineFor, focus, toggleFold, offerArea } = useActions()
+  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, heatFor, impactFor, timelineFor, optionsFor, risksFor, focus, toggleFold, offerArea } = useActions()
   const item = data.item
   if (item.kind !== 'card') return null
   const fold = editingId === id ? undefined : data.fold
@@ -269,6 +273,16 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
         ) : timelineFor(id) ? (
           <div className="card-body card-figure nowheel">
             <TimelineStrip episodes={timelineFor(id)!} go={focus} />
+            <p className="figure-text">{item.body}</p>
+          </div>
+        ) : optionsFor(id) ? (
+          <div className="card-body card-figure nowheel">
+            <OptionsMatrices decisions={optionsFor(id)!} go={focus} />
+            <p className="figure-text">{item.body}</p>
+          </div>
+        ) : risksFor(id) ? (
+          <div className="card-body card-figure nowheel">
+            <RiskMatrix risks={risksFor(id)!} go={focus} />
             <p className="figure-text">{item.body}</p>
           </div>
         ) : impactFor(id) ? (
