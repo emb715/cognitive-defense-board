@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { Jobs } from './agents/jobs.ts'
 import type { AgentRequest, AgentResult, AgentRunner } from './agents/runner.ts'
+import { CommentStore } from './comments.ts'
 import { openDb } from './db.ts'
 import { DefenseStore } from './defense/defense.ts'
 import { defaultAdapters } from './evidence/adapters.ts'
@@ -14,6 +15,7 @@ import { BoardStore } from './store.ts'
 export type Services = {
   db: DatabaseSync
   boards: BoardStore
+  comments: CommentStore
   evidence: EvidenceStore
   defense: DefenseStore
   model: ModelRunner
@@ -58,6 +60,7 @@ export function createServices(overrides: Partial<Services> = {}): Services {
   return {
     db,
     boards,
+    comments: overrides.comments ?? new CommentStore(db),
     evidence: overrides.evidence ?? new EvidenceStore(db),
     defense: overrides.defense ?? new DefenseStore(db),
     model: overrides.model ?? new LazyModelRunner(),
