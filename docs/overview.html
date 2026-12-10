@@ -108,10 +108,10 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
       <!-- 1. evidence -->
       <text x="30" y="40" class="hand" font-size="26" fill="var(--ink)">1. Collect the evidence</text>
       <g font-size="13">
-        <g filter="url(#lift)"><rect x="30" y="62" width="230" height="52" rx="8" fill="var(--bg)" stroke="var(--line)"/><text x="44" y="84" font-weight="600" fill="var(--ink)">Commit f701c74</text><text x="44" y="102" fill="var(--ink3)">server/core/src/quest.rs +36 −4</text></g>
-        <g filter="url(#lift)"><rect x="30" y="124" width="230" height="52" rx="8" fill="var(--bg)" stroke="var(--line)"/><text x="44" y="146" font-weight="600" fill="var(--ink)">PR #298 merged</text><text x="44" y="164" fill="var(--ink3)">run global quests in the server</text></g>
-        <g filter="url(#lift)"><rect x="30" y="186" width="230" height="52" rx="8" fill="var(--bg)" stroke="var(--line)"/><text x="44" y="208" font-weight="600" fill="var(--ink)">You said, in session 3f2a</text><text x="44" y="226" fill="var(--ink3)">"keep v0's tables, no migration"</text></g>
-        <g filter="url(#lift)"><rect x="30" y="248" width="230" height="52" rx="8" fill="var(--bg)" stroke="var(--line)"/><text x="44" y="270" font-weight="600" fill="var(--ink)">Check: validate</text><text x="44" y="288" fill="var(--red)">failed, then fixed</text></g>
+        <g filter="url(#lift)"><rect x="30" y="62" width="230" height="52" rx="8" fill="var(--bg)" stroke="var(--line)"/><text x="44" y="84" font-weight="600" fill="var(--ink)">Commit 3f2c1aa</text><text x="44" y="102" fill="var(--ink3)">core/refunds.ts +18 −3</text></g>
+        <g filter="url(#lift)"><rect x="30" y="124" width="230" height="52" rx="8" fill="var(--bg)" stroke="var(--line)"/><text x="44" y="146" font-weight="600" fill="var(--ink)">PR #12 merged</text><text x="44" y="164" fill="var(--ink3)">refunds that say why</text></g>
+        <g filter="url(#lift)"><rect x="30" y="186" width="230" height="52" rx="8" fill="var(--bg)" stroke="var(--line)"/><text x="44" y="208" font-weight="600" fill="var(--ink)">You said, in session 3f2a</text><text x="44" y="226" fill="var(--ink3)">"keep canRefund for billing"</text></g>
+        <g filter="url(#lift)"><rect x="30" y="248" width="230" height="52" rx="8" fill="var(--bg)" stroke="var(--line)"/><text x="44" y="270" font-weight="600" fill="var(--ink)">Check: lint</text><text x="44" y="288" fill="var(--red)">failed, then fixed</text></g>
         <text x="30" y="330" fill="var(--ink3)">Secrets stripped before storing</text>
       </g>
       <path d="M272 180 C305 180 300 180 330 180" stroke="var(--blue)" stroke-width="3" fill="none" marker-end="url(#m)"/>
@@ -119,19 +119,19 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
       <text x="345" y="40" class="hand" font-size="26" fill="var(--ink)">2. Explain it on a board</text>
       <rect x="345" y="62" width="400" height="270" rx="12" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>
       <g font-size="13">
-        <rect x="365" y="86" width="110" height="44" rx="8" fill="var(--panel)" stroke="var(--line)"/><text x="420" y="113" text-anchor="middle" font-weight="600" fill="var(--ink)">Game loop</text>
-        <rect x="545" y="86" width="110" height="44" rx="8" fill="var(--panel)" stroke="var(--line)"/><text x="600" y="113" text-anchor="middle" font-weight="600" fill="var(--ink)">Host</text>
-        <rect x="545" y="170" width="110" height="44" rx="8" fill="var(--panel)" stroke="var(--line)"/><text x="600" y="197" text-anchor="middle" font-weight="600" fill="var(--ink)">Rules</text>
+        <rect x="365" y="86" width="110" height="44" rx="8" fill="var(--panel)" stroke="var(--line)"/><text x="420" y="113" text-anchor="middle" font-weight="600" fill="var(--ink)">Refund API</text>
+        <rect x="545" y="86" width="110" height="44" rx="8" fill="var(--panel)" stroke="var(--line)"/><text x="600" y="113" text-anchor="middle" font-weight="600" fill="var(--ink)">Rules</text>
+        <rect x="545" y="170" width="110" height="44" rx="8" fill="var(--panel)" stroke="var(--line)"/><text x="600" y="197" text-anchor="middle" font-weight="600" fill="var(--ink)">Store</text>
         <path d="M475 108 H540" stroke="var(--ink2)" stroke-width="1.8" fill="none" marker-end="url(#m)"/>
         <path d="M600 130 V165" stroke="var(--ink2)" stroke-width="1.8" fill="none" marker-end="url(#m)"/>
         <circle cx="508" cy="108" r="10" fill="var(--blue)"/><text x="508" y="112" text-anchor="middle" font-size="11" font-weight="700" fill="var(--bg)">1</text>
         <circle cx="600" cy="148" r="10" fill="var(--blue)"/><text x="600" y="152" text-anchor="middle" font-size="11" font-weight="700" fill="var(--bg)">2</text>
         <rect x="365" y="236" width="180" height="76" rx="4" fill="var(--sticky)" transform="rotate(-2 455 274)"/>
-        <text x="377" y="258" font-weight="700" fill="var(--stickyInk)" transform="rotate(-2 455 274)">Decision: reuse v0 tables</text>
-        <text x="377" y="277" fill="var(--stickyInk)" transform="rotate(-2 455 274)">over: a new wars table</text>
-        <text x="377" y="296" fill="var(--stickyInk)" transform="rotate(-2 455 274)">why: v0 migrates them</text>
-        <rect x="565" y="240" width="160" height="26" rx="13" fill="none" stroke="var(--blue)"/><text x="645" y="257" text-anchor="middle" fill="var(--blue)">f701c74 quest.rs:285</text>
-        <rect x="565" y="274" width="160" height="26" rx="13" fill="none" stroke="var(--blue)"/><text x="645" y="291" text-anchor="middle" fill="var(--blue)">PR #298 · session 3f2a</text>
+        <text x="377" y="258" font-weight="700" fill="var(--stickyInk)" transform="rotate(-2 455 274)">Decision: give a reason</text>
+        <text x="377" y="277" fill="var(--stickyInk)" transform="rotate(-2 455 274)">over: just log it</text>
+        <text x="377" y="296" fill="var(--stickyInk)" transform="rotate(-2 455 274)">why: customers see why</text>
+        <rect x="565" y="240" width="160" height="26" rx="13" fill="none" stroke="var(--blue)"/><text x="645" y="257" text-anchor="middle" fill="var(--blue)">3f2c1aa refunds.ts:9</text>
+        <rect x="565" y="274" width="160" height="26" rx="13" fill="none" stroke="var(--blue)"/><text x="645" y="291" text-anchor="middle" fill="var(--blue)">PR #12 · session 3f2a</text>
         <text x="365" y="186" fill="var(--ink3)">every claim</text><text x="365" y="204" fill="var(--ink3)">cites its source</text>
       </g>
       <path d="M757 180 C790 180 785 180 815 180" stroke="var(--blue)" stroke-width="3" fill="none" marker-end="url(#m)"/>
@@ -139,10 +139,10 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
       <text x="830" y="40" class="hand" font-size="26" fill="var(--ink)">3. Defend it, code closed</text>
       <g font-size="13">
         <rect x="830" y="62" width="320" height="150" rx="12" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>
-        <text x="848" y="88" font-weight="700" fill="var(--ink)">Why reuse v0's tables and not</text>
-        <text x="848" y="106" font-weight="700" fill="var(--ink)">a new wars table?</text>
-        <text x="848" y="134" fill="var(--ink2)">"Because the migration tool already</text>
-        <text x="848" y="152" fill="var(--ink2)">handles them…"</text>
+        <text x="848" y="88" font-weight="700" fill="var(--ink)">Why return a reason and not</text>
+        <text x="848" y="106" font-weight="700" fill="var(--ink)">just log it?</text>
+        <text x="848" y="134" fill="var(--ink2)">"Because the customer has to see</text>
+        <text x="848" y="152" fill="var(--ink2)">which rule refused them…"</text>
         <rect x="848" y="168" width="76" height="26" rx="13" fill="var(--amber)"/><text x="886" y="185" text-anchor="middle" font-weight="700" fill="var(--bg)">Shaky</text>
         <text x="934" y="185" fill="var(--ink3)">missed: the trade-off</text>
         <!-- readiness ring -->
@@ -159,7 +159,7 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
       <text x="830" y="378" class="hand" font-size="24" fill="var(--ink)">4. Read the brief before the review</text>
     </svg>
   </div>
-  <p class="cap">The loop on a real change: evidence in, a cited board out, then drills graded on your reasons until you're ready.</p>
+  <p class="cap">The loop on a change: evidence in, a cited board out, then drills graded on your reasons until you're ready.</p>
 </section>
 
 <section class="band" id="why">
@@ -192,7 +192,7 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
       <div class="part blue">
         <h3>Explain what happened</h3>
         <ul class="plain">
-          <li>Scope a change any way you think of it: sessions, a commit range, a branch, PRs, dates, a pasted chat transcript or a plan board.</li>
+          <li>Start from a PR link, a branch or a commit range; or any mix of sessions, PRs, dates, a pasted chat and a plan board.</li>
           <li>Collects the evidence and strips secrets and tokens before anything is stored.</li>
           <li>Writes a board that answers the five questions, every card citing its source.</li>
           <li>Scans the code at the change's last commit for what depends on it.</li>
@@ -217,6 +217,7 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
           <li>Hand a note to Claude, ask about a selection, or get grouping suggestions with reasons.</li>
           <li>Run the route: agents work each stop in order, then write a final brief.</li>
           <li>Comment on any card, arrow or section; mention <code>@claude</code> for an answer or a suggested change.</li>
+          <li>Add your own diagrams: flow, sequence, lifecycle, options, data model, risk or threat model, drawn from the card's text.</li>
           <li>Export to Markdown, CSV or HTML.</li>
         </ul>
       </div>
@@ -281,9 +282,8 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
         <h3>Explain and defend a change</h3>
         <ol class="steps">
           <li>Start the board and open <code>http://localhost:4319</code>.</li>
-          <li><b>Changes → Explain a piece of work.</b> Name it and pick what it covers: the repo plus PRs, a branch, a commit range, dates or Claude Code sessions. Paste a chat transcript if the work happened elsewhere.</li>
-          <li><b>Collect evidence.</b> The timeline fills with commits, PRs, reviews, checks and messages, each with its source.</li>
-          <li><b>Explain what happened.</b> One model call writes the board. Read it top to bottom: the diagram, the walk-throughs, the decisions.</li>
+          <li><b>Explain a change</b> (top bar). Paste a PR link, <code>#123</code>, a branch or a commit range; the board finds your local clone. <b>More options</b> adds dates, Claude Code sessions or a pasted chat.</li>
+          <li><b>Collect and explain.</b> The evidence is collected, then one model call writes the board, every card citing its source.</li>
           <li><b>Read the Summary tab</b>: the change in short, its size, and a link to each section. Press <b>Tour</b> to walk the board in order, or filter it to one area. Turn <b>Readiness</b> on there when you want a score.</li>
           <li><b>Test yourself</b> (top bar or Panel → Readiness). The board's answers hide. Answer each question as you would at a whiteboard; "I don't know" is fine. Stop any time with Esc: your answers count, and the rest waits for Continue.</li>
           <li><b>Open the brief</b> to see what you missed, re-read the evidence it points to, and drill again.</li>
@@ -291,7 +291,10 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
       </div>
       <div>
         <div class="code"><pre><code>npm install
+npm run build
+npm run kitchensink
 npm run serve</code></pre><button class="copy" type="button">Copy</button></div>
+        <p class="say">First time? <code>npm run kitchensink</code> builds a demo board (a made-up refunds feature) showing every component, with no model call.</p>
         <p class="say">Tip: on a change with several PRs, use <b>Explain each PR</b> to get one board per PR, in the order they build on each other.</p>
         <p class="note">The "uses" arrows, heat map and dependency graph need the change's repo on your machine.</p>
       </div>
@@ -308,9 +311,9 @@ npm run serve</code></pre><button class="copy" type="button">Copy</button></div>
         </ol>
       </div>
       <div>
-        <div class="code"><pre><code>claude mcp add cognitive-defense-board -- node --no-warnings ~/code/cognitive-defense-board/packages/core/src/cli.ts mcp</code></pre><button class="copy" type="button">Copy</button></div>
-        <p class="say">"Create a change for PRs #291 and #298 in ~/projects/ao-next, collect it, and explain what happened on the board."</p>
-        <p class="say">"Where am I weakest on the global quests change?"</p>
+        <div class="code"><pre><code>claude mcp add cognitive-defense-board -- node --no-warnings "$PWD/packages/core/src/cli.ts" mcp</code></pre><button class="copy" type="button">Copy</button></div>
+        <p class="say">"Explain PR #42 in my-service on the board."</p>
+        <p class="say">"Which decisions on the refunds board did the agent make alone?"</p>
       </div>
     </div>
 
@@ -326,7 +329,7 @@ npm run serve</code></pre><button class="copy" type="button">Copy</button></div>
       </div>
       <div>
         <div class="code"><pre><code>npm run mcpb</code></pre><button class="copy" type="button">Copy</button></div>
-        <p class="say">"Read my board 'Global quests' and propose grouping the risk cards by area."</p>
+        <p class="say">"Read the refunds board and propose grouping the risk cards by area."</p>
         <p class="note">Proposals land in the board's Suggestions panel; nothing changes until you accept.</p>
       </div>
     </div>
@@ -342,8 +345,8 @@ npm run serve</code></pre><button class="copy" type="button">Copy</button></div>
         </ol>
       </div>
       <div>
-        <p class="say">"@claude this says we chose local time because v0 does. Is there a reason in the PR discussion?"</p>
-        <p class="say">In a chat: "Go through the open comments on the Global quests board and answer them."</p>
+        <p class="say">"@claude this says we answer 409. Is there a reason in the PR discussion?"</p>
+        <p class="say">In a chat: "Go through the open comments on the refunds board and answer them."</p>
         <p class="note">Claude is only called when a comment mentions it.</p>
       </div>
     </div>
@@ -356,6 +359,7 @@ npm run serve</code></pre><button class="copy" type="button">Copy</button></div>
           <li>Rearrange: drag notes, group them, draw arrows, turn notes into action items with owners and dates.</li>
           <li>Select a note and <b>Hand to Claude</b>, or <b>Ask about this</b>, or <b>Suggest groups</b>.</li>
           <li><b>Run the route.</b> Up to three agents work each stop in order, each passing its result to the next, then a final brief sums it up. Stop it any time.</li>
+          <li><b>Add diagram</b> for a flow, sequence, lifecycle or matrix of your own; its text is the drawing.</li>
           <li><b>Export</b> the board as Markdown, CSV or an HTML page.</li>
         </ol>
       </div>
@@ -375,7 +379,7 @@ npm run serve</code></pre><button class="copy" type="button">Copy</button></div>
     </div>
     <div>
       <h3>Where to start</h3>
-      <p>Pick a change you merged last week that someone might ask you about. Collect it, explain it, and take one drill. The first red area on the heat map is your next read.</p>
+      <p>Run <code>npm run kitchensink</code> to see every component on a demo board. Then pick a change you merged last week that someone might ask you about, paste its PR link into <b>Explain a change</b>, and read the Summary tab. Turn on Readiness when you want to test yourself.</p>
     </div>
   </div>
 </footer>
