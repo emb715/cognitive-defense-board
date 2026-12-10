@@ -150,4 +150,19 @@ describe('comments over HTTP, and @claude answering in the thread', () => {
     assert.doesNotMatch(request.prompt, /Release notes/)
     assert.match(s.comments.thread(created.thread.id).comments.at(-1)!.text, /Three retries/)
   })
+
+  test('a pin away from every item still gives @claude the closest ones', async () => {
+    const board = s.boards.createBoard({ name: 'Zoomed out' }, [
+      { id: 'i_a', ...note('Refund window', 0, 0) },
+      { id: 'i_b', ...note('Ledger entry', 0, 400) }
+    ])
+    // Far beyond the reach in board units, as a pin dropped beside a card on a zoomed-out board is.
+    answer = 'The refund window.'
+    const created = await json(`/api/boards/${board.id}/comments`, { at: { x: 1200, y: 40 }, text: '@claude what is this about?' })
+    await settle()
+    const request = asked.at(-1)!
+    assert.match(request.prompt, /a little away from the items/)
+    assert.match(request.prompt, /Near the pin:[\s\S]*Refund window[\s\S]*Ledger entry/)
+    assert.match(s.comments.thread(created.thread.id).comments.at(-1)!.text, /refund window/)
+  })
 })

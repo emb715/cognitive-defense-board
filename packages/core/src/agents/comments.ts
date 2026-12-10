@@ -53,7 +53,10 @@ export async function answerThread(deps: Deps & { comments: CommentStore }, thre
   const evidenceIds = item && (item.kind === 'card' || item.kind === 'arrow') ? (item.evidence ?? []).slice(0, 30) : []
   const records = deps.evidence.records(evidenceIds)
   // A pin is about the spot it sits on: the items whose boxes are close to it, nearest first.
-  const pinned = thread.pin ? itemsNear(board.items, thread.pin) : []
+  // On a board zoomed far out, a pin that looks right beside a card can be far from it in board
+  // units; with nothing within reach, the closest few items are still what the pin points at.
+  const close = thread.pin ? itemsNear(board.items, thread.pin) : []
+  const pinned = thread.pin && !close.length ? itemsNear(board.items, thread.pin, Infinity, 3) : close
   const nearby = item
     ? board.items.filter(i => i.id !== item.id && i.kind !== 'stroke' && ((i.kind === 'arrow' && (i.from === item.id || i.to === item.id)) || ('group' in i && i.group && 'group' in item && i.group === item.group) || (i.kind === 'card' && i.for === item.id)))
     : thread.pin
@@ -65,8 +68,10 @@ export async function answerThread(deps: Deps & { comments: CommentStore }, thre
       ? 'The thread was about an item that has since been deleted.'
       : thread.pin
         ? pinned.length
-          ? 'The thread is pinned to a spot on the board; the items listed below sit nearest to it, closest first. It is most likely about them.'
-          : 'The thread is pinned to an empty part of the board, away from any item.'
+          ? close.length
+            ? 'The thread is pinned to a spot on the board; the items listed below sit nearest to it, closest first. It is most likely about them.'
+            : 'The thread is pinned to an open spot on the board, a little away from the items; the items listed below are the closest to it, closest first, and it is most likely about them.'
+          : 'The thread is pinned to an empty board.'
         : 'The thread is about the whole board.'
   const { cwd, note: workspace } = await workspaceFor(deps, board.id)
   const result = await deps.agents.run({
@@ -77,7 +82,7 @@ export async function answerThread(deps: Deps & { comments: CommentStore }, thre
     prompt: [
       `Board: ${board.name}`,
       about,
-      nearby.length ? `${thread.pin ? 'Near the pin' : 'Around it'}:\n<<<NEARBY\n${nearby.map(i => `[${i.id}] ${textOf(i).replace(/\s+/g, ' ').slice(0, 300)}`).join('\n').slice(0, 8000)}\nNEARBY>>>` : '',
+      nearby.length ? `${thread.pin ? 'Near the pin' : 'Around it'}:\n<<<NEARBY\n${nearby.map(i => `[${i.id}] (${i.kind === 'group' ? 'section, titled' : i.kind}) ${textOf(i).replace(/\s+/g, ' ').slice(0, 300)}`).join('\n').slice(0, 8000)}\nNEARBY>>>` : '',
       records.length ? `Evidence behind it:\n<<<EVIDENCE\n${records.map(r => `- ${r.title}: ${r.text.slice(0, 600)}`).join('\n')}\nEVIDENCE>>>` : '',
       `The thread so far, oldest first:\n<<<THREAD\n${threadText(thread).slice(-8000)}\nTHREAD>>>`
     ]
