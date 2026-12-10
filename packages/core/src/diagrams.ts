@@ -3,6 +3,8 @@
  * "How it works" laid out by how data flows, and sequence walk-throughs as lifelines. Pure: no
  * markup, no escaping; each renderer draws these shapes its own way.
  */
+import type { ThreatInput } from './context-diagrams.ts'
+import type { DiagramKind } from './types.ts'
 
 export type FlowInput = { parts: Array<{ id: string; name: string; does: string }>; flows: Array<{ from: string; to: string; label: string }> }
 export type FlowLayout = {
@@ -858,5 +860,266 @@ export function layoutEntities(list: EntityInput[]): EntityLayout {
       return { id: e.id, name: short(e.name, 28), x: p.x + dx, y: p.y + dy, w: W, h: p.h, rows: s.rows.map(f => ({ name: short(f.name, 18), type: short(f.type, 14), note: f.note ? short(f.note, 10) : undefined })), more: s.more, note: e.note ? short(e.note, 32) : undefined }
     }),
     edges: raw.map(e => ({ from: e.from, to: e.to, path: curvePath(e.curve, dx, dy), ends: e.ends.map(x => ({ ...x, x: x.x + dx, y: x.y + dy })), label: e.label ? { ...e.label, x: e.label.x + dx, y: e.label.y + dy } : undefined }))
+  }
+}
+
+// --- diagram cards a person makes ---------------------------------------------------------------
+//
+// The diagrams above are drawn from a lead card and the cards beside it. A person adding a diagram
+// to any board writes one card whose body holds the whole drawing; these read such a body back
+// into the same inputs, so the same layouts draw it. Arrows may be typed `->` or `→`; list lines may
+// start with `-`, `*` or a number. A line that can't be read is skipped and reported, so a half-typed
+// edit still draws what it can; a body with nothing to draw reads as null.
+
+/** What a diagram card's body reads as: what to draw, and the lines that could not be read. */
+export type Parsed<T> = { value: T; skipped: string[] }
+
+const ARROW_RE = /\s*(?:->|→)\s*/
+/** A list line's text without its bullet or number. */
+const unbullet = (line: string) => line.trim().replace(/^(?:[-*•▸]|\d+[.)])\s+/, '').trim()
+const lines = (body: string) => body.split('\n').map(l => l.trim()).filter(Boolean)
+/** `A -> B: rest` as its three pieces, or null when the line has no arrow between two names. */
+function arrowLine(line: string): { from: string; to: string; rest: string } | null {
+  const m = /^(.+?)\s*(?:->|→)\s*(.+?)(?:\s*:\s*(.*))?$/.exec(unbullet(line))
+  if (!m || !m[1]!.trim() || !m[2]!.trim() || ARROW_RE.test(m[2]!)) return null
+  return { from: m[1]!.trim(), to: m[2]!.trim(), rest: (m[3] ?? '').trim() }
+}
+
+/** A flow card: parts as `Name: what it does`, flows as `A -> B: what moves`. Names in a flow need no line of their own. */
+export function parseFlowCard(body: string): Parsed<FlowInput> | null {
+  const parts: FlowInput['parts'] = []
+  const flows: FlowInput['flows'] = []
+  const skipped: string[] = []
+  const part = (name: string, does = '') => {
+    const found = parts.find(p => p.id === name.toLowerCase())
+    if (found) found.does ||= does
+    else parts.push({ id: name.toLowerCase(), name, does })
+    return name.toLowerCase()
+  }
+  for (const line of lines(body)) {
+    if (/^(parts|flows):$/i.test(line)) continue
+    if (ARROW_RE.test(line)) {
+      const a = arrowLine(line)
+      if (a) flows.push({ from: part(a.from), to: part(a.to), label: a.rest })
+      else skipped.push(line)
+      continue
+    }
+    const m = /^(.+?)(?:\s*:\s*(.*))?$/.exec(unbullet(line))
+    if (m?.[1]) part(m[1].trim(), (m[2] ?? '').trim())
+    else skipped.push(line)
+  }
+  return flows.length ? { value: { parts, flows }, skipped } : null
+}
+
+/** A sequence card: an optional `Starts when: …`, then a step per line as `A -> B: what happens`. */
+export function parseSequenceCard(body: string): Parsed<{ trigger: string; steps: SequenceStepInput[] }> | null {
+  let trigger = ''
+  const steps: SequenceStepInput[] = []
+  const skipped: string[] = []
+  for (const line of lines(body)) {
+    if (/^starts when:/i.test(line)) trigger = line.slice(12).trim()
+    else {
+      const a = arrowLine(line)
+      if (a) steps.push({ n: steps.length + 1, from: a.from, to: a.to, label: a.rest })
+      else skipped.push(line)
+    }
+  }
+  return steps.length ? { value: { trigger, steps }, skipped } : null
+}
+
+/** A lifecycle card: optional `States:`, `Starts in:`, `Ends in:`, then `A -> B: trigger [if guard]` per line. */
+export function parseLifecycleCard(body: string): Parsed<LifecycleInput> | null {
+  const states: string[] = []
+  const add = (s: string) => {
+    if (s && !states.includes(s)) states.push(s)
+  }
+  const list = (s: string) => s.split(',').map(x => x.trim()).filter(Boolean)
+  let initial: string | undefined
+  let finals: string[] = []
+  const transitions: TransitionInput[] = []
+  const skipped: string[] = []
+  for (const line of lines(body)) {
+    const head = /^(states|starts in|ends in):\s*(.*)$/i.exec(line)
+    if (head) {
+      const key = head[1]!.toLowerCase()
+      if (key === 'states') list(head[2]!).forEach(add)
+      else if (key === 'starts in') initial = head[2]!.trim() || undefined
+      else finals = list(head[2]!)
+      continue
+    }
+    const a = arrowLine(line)
+    if (!a) {
+      skipped.push(line)
+      continue
+    }
+    const g = /^(.*?)\s*\[if (.+?)\]$/.exec(a.rest)
+    transitions.push({ from: a.from, to: a.to, trigger: (g ? g[1]! : a.rest).trim(), guard: g?.[2]?.trim() })
+  }
+  if (!transitions.length) return null
+  for (const t of transitions) (add(t.from), add(t.to))
+  return { value: { states, initial: initial && states.includes(initial) ? initial : undefined, finals: finals.filter(f => states.includes(f)), transitions }, skipped }
+}
+
+/** An options card: `Compared on: A | B`, then an option per line as `- Name (chosen): good | ok, note | poor`. */
+export function parseOptionsCard(body: string): Parsed<OptionsMatrix> | null {
+  const skipped: string[] = []
+  const read: string[] = []
+  for (const line of lines(body)) {
+    if (line.toLowerCase().startsWith('compared on:')) read.push(COMPARED + line.slice(12).trim())
+    else if (/^(?:[-*•▸]|\d+[.)])\s+.+?:/.test(line)) read.push(OPTION + unbullet(line))
+    else skipped.push(line)
+  }
+  const matrix = parseOptions(read.join('\n'))
+  return matrix ? { value: matrix, skipped } : null
+}
+
+/** A data model card: an entity name per line, then its `- field: type` and `- 1-n -> Other: label` lines. */
+export function parseDataModelCard(body: string): Parsed<EntityInput[]> | null {
+  const entities: EntityInput[] = []
+  const skipped: string[] = []
+  const find = (name: string) => entities.find(e => e.name.toLowerCase() === name.toLowerCase())
+  const entity = (name: string) => find(name) ?? (entities.push({ id: `e${entities.length + 1}`, name, fields: [], relations: [] }), entities.at(-1)!)
+  const pending: Array<{ from: EntityInput; to: string; cardinality: string; label?: string }> = []
+  let current: EntityInput | null = null
+  for (const line of lines(body)) {
+    const listed = /^(?:[-*•]|\d+[.)])\s+/.test(line)
+    if (!listed) {
+      current = entity(line.replace(/:$/, '').trim())
+      continue
+    }
+    const text = unbullet(line)
+    const rel = /^(\S*?)\s*(?:->|→)\s*(.+?)(?:\s*[:·]\s*(.+))?$/.exec(text)
+    const field = /^(.+?):\s*(.+?)(?:\s*·\s*(.+))?$/.exec(text)
+    if (!current || (!rel && !field)) skipped.push(line)
+    else if (rel) pending.push({ from: current, to: rel[2]!.trim(), cardinality: rel[1]!, label: rel[3]?.trim() })
+    else current.fields.push({ name: field![1]!.trim(), type: field![2]!.trim(), note: field![3]?.trim() })
+  }
+  // A relation may name an entity written further down, or one with no lines of its own.
+  for (const r of pending) r.from.relations.push({ to: entity(r.to).id, cardinality: r.cardinality, label: r.label })
+  return entities.length ? { value: entities, skipped } : null
+}
+
+/** One risk on a risk card: an id for its place in the list, its title, kind and levels. */
+export type RiskCardEntry = { id: string; title: string; kind: RiskKind; likelihood?: Level; impact?: Level }
+const RISK_KINDS: Array<[RegExp, RiskKind]> = [[/^loose end:\s*/i, 'loose_end'], [/^follow-up:\s*/i, 'follow_up'], [/^risk:\s*/i, 'risk']]
+
+/** A risk card: a risk per line as `- Title: likelihood low|medium|high, impact low|medium|high`. */
+export function parseRiskCard(body: string): Parsed<RiskCardEntry[]> | null {
+  const risks: RiskCardEntry[] = []
+  const skipped: string[] = []
+  for (const line of lines(body)) {
+    const m = /^(.+):\s*((?:likelihood|impact)\b.*)$/i.exec(unbullet(line))
+    if (!m) {
+      skipped.push(line)
+      continue
+    }
+    const level = (name: string) => new RegExp(`${name}\\s*:?\\s*(low|medium|high)\\b`, 'i').exec(m[2]!)?.[1]?.toLowerCase() as Level | undefined
+    let title = m[1]!.trim()
+    let kind: RiskKind = 'risk'
+    for (const [re, k] of RISK_KINDS) if (re.test(title)) (title = title.replace(re, ''), (kind = k))
+    risks.push({ id: `r${risks.length + 1}`, title, kind, likelihood: level('likelihood'), impact: level('impact') })
+  }
+  return risks.length ? { value: risks, skipped } : null
+}
+
+/** A threat model card: an input per line as `Actor -> Zone: what crosses | checked by: check | gap: what is missing`. */
+export function parseThreatCard(body: string): Parsed<ThreatInput[]> | null {
+  const inputs: ThreatInput[] = []
+  const skipped: string[] = []
+  for (const line of lines(body)) {
+    const [first, ...rest] = line.split('|').map(s => s.trim())
+    const a = arrowLine(first ?? '')
+    if (!a) {
+      skipped.push(line)
+      continue
+    }
+    const field = (re: RegExp) => rest.map(p => re.exec(p)?.[1]?.trim()).find(v => v !== undefined) ?? ''
+    inputs.push({ id: `t${inputs.length + 1}`, actor: a.from, zone: a.to, crosses: a.rest || 'input', check: field(/^(?:checked|stopped) by\s*:?\s*(.*)$/i), gap: field(/^gap\s*:?\s*(.*)$/i) })
+  }
+  return inputs.length ? { value: inputs, skipped } : null
+}
+
+/** What each kind of diagram card reads as. */
+export type DiagramValue = {
+  flow: FlowInput
+  sequence: { trigger: string; steps: SequenceStepInput[] }
+  lifecycle: LifecycleInput
+  options: OptionsMatrix
+  data: EntityInput[]
+  risk: RiskCardEntry[]
+  threat: ThreatInput[]
+}
+export type ParsedDiagram = { [K in DiagramKind]: { kind: K } & Parsed<DiagramValue[K]> }[DiagramKind]
+
+const PARSERS: { [K in DiagramKind]: (body: string) => Parsed<DiagramValue[K]> | null } = {
+  flow: parseFlowCard,
+  sequence: parseSequenceCard,
+  lifecycle: parseLifecycleCard,
+  options: parseOptionsCard,
+  data: parseDataModelCard,
+  risk: parseRiskCard,
+  threat: parseThreatCard
+}
+
+/** A diagram card's body read as its kind, or null when nothing in it can be drawn. */
+export function parseDiagramCard(kind: DiagramKind, body: string): ParsedDiagram | null {
+  const parsed = (PARSERS[kind] as (body: string) => Parsed<unknown> | null)(body)
+  return parsed ? ({ kind, ...parsed } as ParsedDiagram) : null
+}
+
+/**
+ * Each kind as the Add diagram menu offers it: its name, the card's starting title and size, a
+ * short example body (in the exact format its parser reads, so the card draws at once), and the
+ * one-line format the card shows when its text can't be read.
+ */
+export const DIAGRAM_CARDS: Record<DiagramKind, { label: string; title: string; size: { w: number; h: number }; hint: string; example: string }> = {
+  flow: {
+    label: 'Flow',
+    title: 'How it fits together',
+    size: { w: 620, h: 400 },
+    hint: 'A part per line as `Name: what it does`, a flow per line as `A -> B: what moves`.',
+    example: ['Browser: sends the sign-up form', 'API: checks and stores it', 'Database: keeps the accounts', 'Mailer: sends the welcome email', 'Browser -> API: POST /signup', 'API -> Database: insert account', 'API -> Mailer: welcome email'].join('\n')
+  },
+  sequence: {
+    label: 'Sequence',
+    title: 'Signing up, step by step',
+    size: { w: 620, h: 420 },
+    hint: 'An optional `Starts when: …`, then a step per line as `A -> B: what happens`.',
+    example: ['Starts when: someone submits the sign-up form', 'Browser -> API: POST /signup', 'API -> Database: insert account', 'Database -> API: new id', 'API -> Browser: 201 Created'].join('\n')
+  },
+  lifecycle: {
+    label: 'Lifecycle',
+    title: 'A post’s lifecycle',
+    size: { w: 700, h: 440 },
+    hint: 'Optional `States:`, `Starts in:`, `Ends in:` lines, then `A -> B: trigger [if guard]` per line.',
+    example: ['States: Draft, Review, Published, Archived', 'Starts in: Draft', 'Ends in: Archived', 'Draft -> Review: submit', 'Review -> Draft: request changes', 'Review -> Published: approve [if checks pass]', 'Published -> Archived: archive'].join('\n')
+  },
+  options: {
+    label: 'Options matrix',
+    title: 'Where to keep sessions',
+    size: { w: 680, h: 340 },
+    hint: '`Compared on: A | B | C`, then an option per line as `- Name (chosen): good | ok, a note | poor`.',
+    example: ['Compared on: Speed | Cost | Simplicity', '- Redis (chosen): good, in memory | ok | ok', '- Postgres: ok | good, already run | good', '- Cookies: good | good | poor, size limits'].join('\n')
+  },
+  data: {
+    label: 'Data model',
+    title: 'Accounts and orders',
+    size: { w: 660, h: 420 },
+    hint: 'An entity name per line, then its `- field: type` and `- 1-n -> Other: label` lines.',
+    example: ['User', '- id: uuid · key', '- email: text', '- 1-n -> Order: places', 'Order', '- id: uuid · key', '- total: money', '- n-1 -> Product: holds'].join('\n')
+  },
+  risk: {
+    label: 'Risk matrix',
+    title: 'Risks',
+    size: { w: 680, h: 520 },
+    hint: 'A risk per line as `- Title: likelihood low|medium|high, impact low|medium|high`.',
+    example: ['- Token leaks into logs: likelihood low, impact high', '- Migration locks the table: likelihood medium, impact medium', '- Retry storm when the API is down: likelihood high, impact low'].join('\n')
+  },
+  threat: {
+    label: 'Threat model',
+    title: 'Who could attack it',
+    size: { w: 720, h: 420 },
+    hint: 'An input per line as `Actor -> Zone: what crosses | checked by: the check | gap: what is missing`.',
+    example: ['Visitor -> API: sign-up form | checked by: schema validation', 'Webhook sender -> Worker: event payload | checked by: none | gap: signature not verified', 'Admin -> Admin console: role changes | checked by: SSO and a role check'].join('\n')
   }
 }

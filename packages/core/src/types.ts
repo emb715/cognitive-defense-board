@@ -35,6 +35,9 @@ export const CARD_ROLES = [
 export type CardRole = (typeof CARD_ROLES)[number]
 export const DEFENSE_STATUSES = ['defended', 'shaky', 'cant_explain'] as const
 export type DefenseStatus = (typeof DEFENSE_STATUSES)[number]
+/** Diagrams a person can add to any board: the card's body alone holds the drawing, in its kind's text format. */
+export const DIAGRAM_KINDS = ['flow', 'sequence', 'lifecycle', 'options', 'data', 'risk', 'threat'] as const
+export type DiagramKind = (typeof DIAGRAM_KINDS)[number]
 
 /**
  * A card: a result Claude or an agent delivered, or a finding on a "What happened" board.
@@ -53,6 +56,8 @@ export type CardItem = Box & {
   area?: string
   /** What the latest Defense drill showed about this card's area. */
   status?: DefenseStatus
+  /** A diagram drawn from this card's body alone (see `parseDiagramCard`), not from the cards beside it. */
+  diagram?: DiagramKind
 }
 
 /** Work in progress on a note: an agent is on it, finished, or failed. Never an undo step. */

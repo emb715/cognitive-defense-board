@@ -14,7 +14,7 @@ import {
   type NodeChangeset
 } from '@xyflow/react'
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import type { Change, Item, NoteColor } from '../../core/src/types.ts'
+import type { Change, DiagramKind, Item, NoteColor } from '../../core/src/types.ts'
 import { NOTE_COLORS } from '../../core/src/types.ts'
 import type { BoardView, CitationInfo } from './api.ts'
 import { Icon } from './icons.tsx'
@@ -22,6 +22,8 @@ import { withoutStandings, bounds, boxOfNode, CLIP_PREFIX, copySelection, groupA
 import { DATA_MODEL_TITLE, HEAT_TITLE, IMPACT_TITLE, OPTIONS_TITLE, RISK_TITLE, TIMELINE_TITLE } from '../../core/src/diagrams.ts'
 import { dataModelFor, flowDiagrams, heatFor, impactFor, optionsFor, risksFor, timelineFor } from './diagrams.tsx'
 import { contextFor, threatFor } from './context-diagrams.tsx'
+import { DIAGRAM_CARDS } from '../../core/src/diagrams.ts'
+import { DiagramMenu, newDiagramCard } from './diagram-cards.tsx'
 import { glossaryOf } from './glossary.tsx'
 import { THREAT_TITLE } from '../../core/src/context-diagrams.ts'
 import { CitePreviewLayer } from './cite-preview.tsx'
@@ -166,7 +168,8 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
   /** Long cards show their first lines until opened; which are open is remembered per board on this device. */
   const [expanded, setExpanded] = useState<Set<string>>(() => loadExpanded(localStorage, view.board.id))
   const drawn = useMemo(() => new Set([...diagrams.keys(), ...heat.keys(), ...impact.keys(), ...strips.keys(), ...matrices.keys(), ...riskGrids.keys(), ...models.keys(), ...threats.keys(), ...contexts.keys()]), [diagrams, heat, impact, strips, matrices, riskGrids, models, threats, contexts])
-  const folds = useMemo(() => new Set(items.filter(i => foldable(i, drawn.has(i.id))).map(i => i.id)), [items, drawn])
+  // A diagram card you made shows its drawing, or its text with the format to follow: never folded.
+  const folds = useMemo(() => new Set(items.filter(i => foldable(i, drawn.has(i.id) || (i.kind === 'card' && Boolean(i.diagram)))).map(i => i.id)), [items, drawn])
   const boardId = view.board.id
   const updateExpanded = useCallback(
     (change: (open: Set<string>) => Set<string>) =>
@@ -412,18 +415,23 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
     return flow.screenToFlowPosition({ x: (rect?.left ?? 0) + (rect?.width ?? 800) / 2, y: (rect?.top ?? 0) + (rect?.height ?? 600) / 2 })
   }
 
+  /** Step down from a centre point until a box of this size there is clear of other items. */
+  const clearSpot = (centre: { x: number; y: number }, size: { w: number; h: number }) => {
+    const point = { ...centre }
+    const others = nodesRef.current.filter(n => n.type !== 'group').map(n => boxOfNode(n)!)
+    const clashes = () => others.some(b => point.x - size.w / 2 < b.x + b.w + 12 && b.x - 12 < point.x + size.w / 2 && point.y - size.h / 2 < b.y + b.h + 12 && b.y - 12 < point.y + size.h / 2)
+    for (let tries = 0; tries < 12 && clashes(); tries += 1) point.y += size.h + 24
+    return point
+  }
+
   /** Start a draft note or text where asked, or in a clear spot near the centre of the view. */
   const create = useCallback(
     (kind: 'note' | 'text', at?: { x: number; y: number }) => {
       const point = { ...(at ?? centreOfView()) }
       const id = shortId()
       const size = kind === 'note' ? { w: 200, h: 120 } : { w: 160, h: 36 }
-      if (!at) {
-        // From the keyboard or toolbar: step down until the spot is clear of other items.
-        const others = nodesRef.current.filter(n => n.type !== 'group').map(n => boxOfNode(n)!)
-        const clashes = () => others.some(b => point.x - size.w / 2 < b.x + b.w + 12 && b.x - 12 < point.x + size.w / 2 && point.y - size.h / 2 < b.y + b.h + 12 && b.y - 12 < point.y + size.h / 2)
-        for (let tries = 0; tries < 12 && clashes(); tries += 1) point.y += size.h + 24
-      }
+      // From the keyboard or toolbar: a clear spot near the centre.
+      if (!at) Object.assign(point, clearSpot(point, size))
       const item =
         kind === 'note'
           ? { id, kind: 'note' as const, text: '', color, x: Math.round(point.x - 100), y: Math.round(point.y - 60), ...size }
@@ -439,9 +447,22 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
     [color, select, view.board.items]
   )
 
+  /** The Add diagram menu, and the card a pick drops at the centre of the view, ready to draw. */
+  const [diagramMenu, setDiagramMenu] = useState(false)
+  const closeDiagramMenu = useCallback(() => setDiagramMenu(false), [])
+  const addDiagram = async (kind: DiagramKind) => {
+    setDiagramMenu(false)
+    const id = shortId()
+    const card = newDiagramCard(kind, clearSpot(centreOfView(), DIAGRAM_CARDS[kind].size))
+    const group = groupAt(card, nodesRef.current.filter(n => n.type === 'group'))
+    const done = await apply([{ op: 'put', item: { ...card, id, ...(group ? { group } : {}) } }], { label: `New ${DIAGRAM_CARDS[kind].label.toLowerCase()} diagram` })
+    if (done) select([id], true)
+  }
+
   const onDoubleClick = (event: React.MouseEvent) => {
     if (tool !== 'select' && tool !== 'area') return
-    if (!(event.target instanceof Element) || !event.target.closest('.react-flow__pane')) return
+    // Nodes sit inside the pane: a double-click on one edits it (onNodeDoubleClick), it makes no note.
+    if (!(event.target instanceof Element) || !event.target.closest('.react-flow__pane') || event.target.closest('.react-flow__node')) return
     create('note', flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }))
   }
 
@@ -748,6 +769,17 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
             <button className="icon-btn" title="Text (T)" onClick={() => create('text')}>
               <Icon name="text" />
             </button>
+            <button
+              className="icon-btn"
+              title="Add diagram"
+              aria-label="Add diagram"
+              aria-haspopup="menu"
+              aria-expanded={diagramMenu}
+              data-diagram-menu-toggle
+              onClick={() => setDiagramMenu(open => !open)}
+            >
+              <Icon name="diagram" />
+            </button>
           </div>
           <div className="bar-divider" />
           <div className="swatch-set" role="radiogroup" aria-label="Note colour">
@@ -789,6 +821,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
             </>
           )}
         </div>}
+        {!current && diagramMenu && <DiagramMenu onPick={kind => void addDiagram(kind)} onClose={closeDiagramMenu} />}
         <CitePreviewLayer off={closedBook} />
       </div>
     </NodeActionsContext.Provider>

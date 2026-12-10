@@ -1,5 +1,5 @@
 import {
-  areaStats, DATA_MODEL_TITLE, episodeStats, HEAT_SHAPE, HEAT_TITLE, impactStats, LANES, layoutEntities, layoutFlow, layoutImpact, layoutOptions, layoutRiskMatrix, layoutSequence, layoutStates, layoutTimeline, layoutTreemap, parseDataModel, parseLifecycle, parseOptions, parseSequence, riskLevels, type EntityInput, type FlowInput, type Level, type OptionsMatrix, type RiskKind
+  areaStats, DATA_MODEL_TITLE, episodeStats, HEAT_SHAPE, HEAT_TITLE, impactStats, LANES, layoutEntities, layoutFlow, layoutImpact, layoutOptions, layoutRiskMatrix, layoutSequence, layoutStates, layoutTimeline, layoutTreemap, parseDataModel, parseLifecycle, parseOptions, parseSequence, riskLevels, type EntityInput, type FlowInput, type Level, type LifecycleInput, type SequenceStepInput, type OptionsMatrix, type RiskKind
 } from '../../core/src/diagrams.ts'
 import { splitHunks } from '../../core/src/defense/diffs.ts'
 import type { KeyboardEvent } from 'react'
@@ -62,8 +62,8 @@ export function FlowDiagram({ input }: { input: FlowInput }) {
 }
 
 /** A sequence card as lifelines. A step anchored to code previews it on hover or focus, and opens that line when clicked. */
-export function SequenceDiagram({ body, evidence, citations, open }: { body: string; evidence: string[]; citations: Record<string, CitationInfo>; open: (c: CitationInfo) => void }) {
-  const { steps } = parseSequence(body)
+export function SequenceDiagram({ body, steps: given, evidence, citations, open }: { body: string; steps?: SequenceStepInput[]; evidence: string[]; citations: Record<string, CitationInfo>; open: (c: CitationInfo) => void }) {
+  const steps = given ?? parseSequence(body).steps
   if (!steps.length) return null
   const l = layoutSequence(steps)
   const codeFor = (path?: string, line?: number) => {
@@ -121,8 +121,8 @@ export function SequenceDiagram({ body, evidence, citations, open }: { body: str
 }
 
 /** A lifecycle card as a state diagram. A transition anchored to code previews it on hover or focus, and opens that line when clicked. */
-export function StateDiagram({ body, evidence, citations, open }: { body: string; evidence: string[]; citations: Record<string, CitationInfo>; open: (c: CitationInfo) => void }) {
-  const parsed = parseLifecycle(body)
+export function StateDiagram({ body, lifecycle, evidence, citations, open }: { body: string; lifecycle?: LifecycleInput; evidence: string[]; citations: Record<string, CitationInfo>; open: (c: CitationInfo) => void }) {
+  const parsed = lifecycle ?? parseLifecycle(body)
   if (!parsed.transitions.length) return null
   const l = layoutStates(parsed)
   const { w: W, h: H } = l.box

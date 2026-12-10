@@ -8,6 +8,8 @@ import type { ContextInput, ThreatInput } from '../../core/src/context-diagrams.
 import { parseGlossary, type Term } from '../../core/src/glossary.ts'
 import { ContextDiagram, ThreatModel } from './context-diagrams.tsx'
 import { Glossed, GlossaryList } from './glossary.tsx'
+import { DIAGRAM_CARDS } from '../../core/src/diagrams.ts'
+import { DiagramCardBody, FormatHelp } from './diagram-cards.tsx'
 import { shortText } from './scan.ts'
 import { DataModel, DiffView, FlowDiagram, HeatMap, ImpactGraph, OptionsMatrices, RiskMatrix, SequenceDiagram, StateDiagram, TimelineStrip, type ComparedDecision, type Episode, type HeatTile, type PlacedRisk, type impactFor } from './diagrams.tsx'
 
@@ -261,7 +263,8 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
   const fold = editingId === id ? undefined : data.fold
   const toggle = () => toggleFold(id)
   const cited = (item.evidence ?? []).map(e => citations[e]).filter((c): c is CitationInfo => Boolean(c))
-  const showCites = cited.length > 0 || (item.role !== undefined && CITED_ROLES.has(item.role))
+  // Only explained findings say "inferred" without evidence; a card you made needs none.
+  const showCites = cited.length > 0 || (item.by !== 'you' && item.role !== undefined && CITED_ROLES.has(item.role))
   return (
     <>
       {/* A folded card fits its first lines, so only an unfolded one has a height to resize. */}
@@ -269,16 +272,19 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
       <div className="card" data-status={item.status} data-role={item.role}>
         <div className="card-head">
           <span className="card-title" title={item.title}>{item.title}</span>
+          {item.diagram && <FormatHelp kind={item.diagram} />}
           {item.status ? (
             <span className="status-word" data-status={item.status}>{STATUS_LABEL[item.status]}</span>
           ) : (
-            <span className="chip" data-tone="accent">{(item.role && ROLE_LABEL[item.role]) || (item.by === 'you' ? 'You' : item.by === 'agent' ? 'Agent' : 'Claude')}</span>
+            <span className="chip" data-tone="accent">{(item.role && ROLE_LABEL[item.role]) || (item.diagram && DIAGRAM_CARDS[item.diagram].label) || (item.by === 'you' ? 'You' : item.by === 'agent' ? 'Agent' : 'Claude')}</span>
           )}
         </div>
         {editingId === id ? (
           <div className="card-body">
             <InlineEdit value={item.body} onDone={body => (body !== item.body ? commit(id, { body }) : stopEditing())} />
           </div>
+        ) : item.diagram ? (
+          <DiagramCardBody card={item} go={focus} />
         ) : item.role === 'diff' ? (
           <div className="card-body card-figure nowheel">
             <DiffView body={item.body} />
