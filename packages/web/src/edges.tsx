@@ -1,7 +1,7 @@
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, type Edge, type EdgeProps } from '@xyflow/react'
 import { useContext, useState } from 'react'
 import type { CitationInfo } from './api.ts'
-import { NodeActionsContext } from './nodes.tsx'
+import { CommentBadge, NodeActionsContext } from './nodes.tsx'
 
 export type CitedEdgeData = { evidence: string[] }
 export type CitedEdge = Edge<CitedEdgeData, 'cited'>
@@ -17,6 +17,8 @@ export function CitedEdgeView({ id, data, label, markerEnd, style, selected, ...
   const [path, x, y] = getBezierPath(pos)
   const cited = (data?.evidence ?? []).map(e => actions?.citations[e]).filter((c): c is CitationInfo => Boolean(c))
   const shown = open || selected
+  const commented = (actions?.comments[id] ?? 0) > 0
+  if (!label && cited.length === 0 && !commented && !selected) return <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} />
   return (
     <>
       <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} />
@@ -29,6 +31,7 @@ export function CitedEdgeView({ id, data, label, markerEnd, style, selected, ...
                 {cited.length} source{cited.length === 1 ? '' : 's'}
               </button>
             )}
+            <CommentBadge id={id} selected={selected} />
           </span>
           {shown && cited.length > 0 && (
             <span className="cite-set">

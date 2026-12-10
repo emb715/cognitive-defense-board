@@ -64,7 +64,8 @@ export function boxOfNode(node: ItemNode | undefined): Box | null {
   return { x: node.position.x, y: node.position.y, w: node.measured?.width ?? node.width ?? 200, h: node.measured?.height ?? node.height ?? 60 }
 }
 
-export function toEdges(items: Item[], nodes: ItemNode[], selected: Set<string>): Edge[] {
+/** `commented` arrows (and selected ones, to start a thread) draw their own label with a comment badge. */
+export function toEdges(items: Item[], nodes: ItemNode[], selected: Set<string>, commented: Set<string> = new Set()): Edge[] {
   const byId = new Map(nodes.map(n => [n.id, n]))
   const edges: Edge[] = []
   for (const item of items) {
@@ -86,8 +87,8 @@ export function toEdges(items: Item[], nodes: ItemNode[], selected: Set<string>)
             sourceHandle,
             targetHandle,
             label: item.label,
-            // An arrow with evidence draws its sources; a plain one stays a plain edge.
-            ...(item.evidence?.length ? { type: 'cited', data: { evidence: item.evidence } } : {}),
+            // An arrow with evidence draws its sources, one with comments its badge; a plain one stays a plain edge.
+            ...(item.evidence?.length || commented.has(item.id) || selected.has(item.id) ? { type: 'cited', data: { evidence: item.evidence ?? [] } } : {}),
             markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
             selected: selected.has(item.id)
           }

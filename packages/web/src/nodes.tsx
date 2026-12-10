@@ -28,6 +28,10 @@ export type NodeActions = {
   timelineFor: (id: string) => Episode[] | undefined
   /** Move the view to an item. */
   focus: (id: string) => void
+  /** Open comments on each item, for its badge. */
+  comments: Record<string, number>
+  /** Open an item's comment threads in the side panel. */
+  openComments: (id: string) => void
 }
 export const NodeActionsContext = createContext<NodeActions | null>(null)
 const useActions = () => {
@@ -37,6 +41,27 @@ const useActions = () => {
 }
 
 export type ItemNode = Node<{ item: Item }, string>
+
+/** How many comments an item has, opening its threads; on a selected item without any, a way to start one. */
+export function CommentBadge({ id, selected }: { id: string; selected?: boolean }) {
+  const actions = useContext(NodeActionsContext)
+  const count = actions?.comments[id] ?? 0
+  if (!actions || (count === 0 && !selected)) return null
+  return (
+    <button
+      className="comment-badge nodrag"
+      data-empty={count === 0 || undefined}
+      title={count ? `${count} comment${count === 1 ? '' : 's'}: open the thread` : 'Comment on this'}
+      aria-label={count ? `${count} comment${count === 1 ? '' : 's'}` : 'Comment on this'}
+      onClick={event => {
+        event.stopPropagation()
+        actions.openComments(id)
+      }}
+    >
+      {count || '+'}
+    </button>
+  )
+}
 
 /** Four connection points. With loose connections any of them can start or end an arrow. */
 function Handles() {
@@ -127,6 +152,7 @@ export function NoteNode({ id, data, selected }: NodeProps<ItemNode>) {
         )}
         <NoteFooter id={id} item={item} selected={selected} />
       </div>
+      <CommentBadge id={id} selected={selected} />
       <Handles />
     </>
   )
@@ -164,6 +190,7 @@ export function TextNode({ id, data, selected }: NodeProps<ItemNode>) {
       ) : (
         item.text || <span style={{ opacity: 0.5 }}>Text</span>
       )}
+      <CommentBadge id={id} selected={selected} />
       <Handles />
     </div>
   )
@@ -188,6 +215,7 @@ export function FrameNode({ id, data, selected }: NodeProps<ItemNode>) {
           )}
         </div>
       </div>
+      <CommentBadge id={id} selected={selected} />
       <Handles />
     </>
   )
@@ -271,6 +299,7 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
           </div>
         )}
       </div>
+      <CommentBadge id={id} selected={selected} />
       <Handles />
     </>
   )

@@ -66,6 +66,14 @@ describe('toEdges', () => {
     expect(by.ba!.type).toBeUndefined()
   })
 
+  test('an arrow with comments, or selected, draws its own label so it can show a comment badge', () => {
+    const items = [note('a', 0, 0), note('b', 500, 0), note('c', 0, 500), arrow('ab', 'a', 'b'), arrow('ac', 'a', 'c'), arrow('ba', 'b', 'a')]
+    const by = Object.fromEntries(toEdges(items, nodesOf(items), new Set(['ac']), new Set(['ab'])).map(e => [e.id, e]))
+    expect(by.ab).toMatchObject({ type: 'cited', data: { evidence: [] } })
+    expect(by.ac).toMatchObject({ type: 'cited' })
+    expect(by.ba!.type).toBeUndefined()
+  })
+
   test('skips arrows and links whose ends are missing', () => {
     const items = [note('a', 0, 0), arrow('gone', 'a', 'nowhere'), card('r', 400, 0, 'nowhere')]
     expect(toEdges(items, nodesOf(items), new Set())).toEqual([])

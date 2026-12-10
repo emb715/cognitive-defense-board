@@ -38,6 +38,9 @@ type Props = {
   onHand: (id: string) => void
   onAsk: (ids: string[]) => void
   openCitation: (info: CitationInfo) => void
+  /** Open comments per item, and opening an item's threads. */
+  comments: Record<string, number>
+  onComments: (id: string) => void
 }
 
 const isTyping = (target: EventTarget | null) =>
@@ -52,7 +55,7 @@ const SWATCH: Record<NoteColor, string> = {
   purple: 'var(--note-purple)'
 }
 
-export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, closedBook, onHand, onAsk, openCitation }: Props) {
+export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, closedBook, onHand, onAsk, openCitation, comments, onComments }: Props) {
   const flow = useReactFlow()
   // The minimap is off unless asked for; the choice is remembered on this device.
   const [minimap, setMinimap] = useState(() => localStorage.getItem('cdb.minimap') === 'on')
@@ -105,7 +108,8 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
     return () => window.clearTimeout(timer)
   }, [view.board.id, flow])
 
-  const edges = useMemo(() => toEdges(items, nodes, selectedEdges), [items, nodes, selectedEdges])
+  const commented = useMemo(() => new Set(Object.keys(comments)), [comments])
+  const edges = useMemo(() => toEdges(items, nodes, selectedEdges, commented), [items, nodes, selectedEdges, commented])
   const selectedIds = useMemo(() => nodes.filter(n => n.selected).map(n => n.id), [nodes])
   const selectedItems = selectedIds.map(id => itemMap.get(id)).filter((i): i is Item => Boolean(i))
 
@@ -220,9 +224,11 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
       heatFor: id => heat.get(id),
       impactFor: id => impact.get(id),
       timelineFor: id => strips.get(id),
-      focus: id => void flow.fitView({ nodes: [{ id }], padding: 0.4, maxZoom: 1, duration: 300 })
+      focus: id => void flow.fitView({ nodes: [{ id }], padding: 0.4, maxZoom: 1, duration: 300 }),
+      comments,
+      openComments: onComments
     }),
-    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy, diagrams, heat, impact, strips, flow]
+    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy, diagrams, heat, impact, strips, flow, comments, onComments]
   )
 
   // --- creating -------------------------------------------------------------------------------

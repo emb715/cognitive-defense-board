@@ -1,4 +1,5 @@
 import type { Job } from '../../core/src/agents/jobs.ts'
+import type { Thread } from '../../core/src/comments.ts'
 import type { AnswerKey } from '../../core/src/defense/answers.ts'
 import type { AreaStanding, Grade, Question, QuestionStanding } from '../../core/src/defense/defense.ts'
 import type { Citation } from '../../core/src/evidence/provenance.ts'
@@ -7,7 +8,7 @@ import type { ChangeScope, EvidenceRecord } from '../../core/src/evidence/types.
 import type { Board, Change, Layout, Proposal } from '../../core/src/types.ts'
 import type { Stack, StackPr } from '../../core/src/whathappened/stack.ts'
 
-export type { Stack, StackPr }
+export type { Stack, StackPr, Thread }
 export type { AnswerKey, AreaStanding, QuestionStanding, ChangeScope, ChangeSummary, Citation, Grade, Job, Question, Work }
 export type CitationInfo = Citation & { title: string; kind: string; source: string; at: number; text: string; redactions: number }
 export type TimelineRecord = EvidenceRecord & { citation: Citation; redactions: number }
@@ -17,7 +18,8 @@ export type DefenseState = { standings: AreaStanding[]; questions: QuestionStand
 export type SessionSummary = { sessionId: string; title: string; gitBranch?: string; cwd?: string; startedAt: number; endedAt: number; messages: number }
 
 export type History = { canUndo: boolean; canRedo: boolean }
-export type BoardView = { board: Board; history: History; proposals: Proposal[] }
+/** A board as the page shows it: items, undo state, proposals waiting, and open comment threads. */
+export type BoardView = { board: Board; history: History; proposals: Proposal[]; comments: Thread[] }
 export type BoardSummary = Omit<Board, 'items'> & { counts: Record<string, number>; pending: number }
 
 const token = document.querySelector<HTMLMetaElement>('meta[name="cdb-token"]')?.content ?? ''
@@ -63,6 +65,11 @@ export const api = {
   accept: (itemId: string) => post<BoardView>(`/proposal-items/${itemId}/accept`),
   skip: (itemId: string) => post<{ ok: true }>(`/proposal-items/${itemId}/skip`),
   takeBack: (itemId: string) => post<BoardView>(`/proposal-items/${itemId}/take-back`),
+
+  // Comments. A comment that mentions @claude comes back with the job answering it.
+  comment: (boardId: string, item: string | null, text: string) => post<{ thread: Thread; job?: Job }>(`/boards/${boardId}/comments`, { item, text }),
+  reply: (threadId: string, text: string) => post<{ thread: Thread; job?: Job }>(`/comment-threads/${threadId}/replies`, { text }),
+  resolveThread: (threadId: string, resolved: boolean) => post<{ thread: Thread }>(`/comment-threads/${threadId}/resolve`, { resolved }),
 
   // Changes and evidence
   changes: () => call<{ changes: ChangeSummary[] }>('/changes').then(r => r.changes),
