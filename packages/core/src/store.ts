@@ -409,6 +409,7 @@ export class BoardStore {
     const row = this.db.prepare(`select * from proposals where id = ?`).get(id) as { id: string; board: string; src: string; summary: string; at: number } | undefined
     if (!row) throw new NotFound(`no proposal ${id}`)
     const items = this.db.prepare(`select * from proposal_items where proposal = ? order by seq`).all(id) as Array<{ id: string; payload: string; reason: string; state: string; receipt: number | null }>
+    const thread = this.db.prepare(`select thread from comments where proposal = ? limit 1`).get(id) as { thread: string } | undefined
     return {
       id: row.id,
       board: row.board,
@@ -422,7 +423,8 @@ export class BoardStore {
         reason: item.reason,
         state: item.state,
         receipt: item.receipt ?? undefined
-      }) as ProposalItem)
+      }) as ProposalItem),
+      ...(thread ? { thread: thread.thread } : {})
     }
   }
 

@@ -1,4 +1,6 @@
 import { askAbout, handToClaude, itemsInArea, runRoute, suggestGroups, type Deps } from './agents/ops.ts'
+import { answerThread } from './agents/comments.ts'
+import { mentionsClaude, type Thread } from './comments.ts'
 import { answerKey, markStudied } from './defense/answers.ts'
 import { toBriefHtml, toBriefMarkdown } from './defense/brief.ts'
 import { DefenseStore, gradeAnswer, markBoard, type Drill } from './defense/defense.ts'
@@ -62,6 +64,20 @@ function defenseState(s: Services, changeId: string) {
     readiness: DefenseStore.readiness(standings, questions),
     drills: s.defense.drills(changeId).map(d => ({ id: d.id, startedAt: d.startedAt, finishedAt: d.finishedAt, readiness: d.readiness, questions: d.questions.length, answered: d.answers.length }))
   }
+}
+
+/**
+ * A comment from the person that mentions @claude starts an agent on the thread. Only that
+ * explicit mention calls the model; one agent per thread at a time.
+ */
+const answering = (s: Services, threadId: string) => s.jobs.list().some(j => j.state === 'running' && j.kind === 'comment' && j.thread === threadId)
+
+function answerIfAsked(s: Services, thread: Thread, text: string) {
+  if (!mentionsClaude(text)) return undefined
+  const first = thread.comments[0]?.text.replace(/\s+/g, ' ').slice(0, 60) ?? ''
+  return s.jobs.start('comment', `Answer comment: ${first}`, { board: thread.board, item: thread.item ?? undefined, thread: thread.id }, ({ signal, update }) =>
+    answerThread({ ...deps(s), comments: s.comments }, thread.id, { signal, onActivity: update })
+  )
 }
 
 const isRepo = async (path: string) => (await runCommand(['git', '-C', path, 'rev-parse', '--show-toplevel'], { timeoutMs: 10_000 }).catch(() => ({ code: 1, stdout: '', stderr: '' })))
@@ -230,6 +246,36 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
     const root = top.stdout.trim()
     const branches = await runCommand(['git', '-C', root, 'for-each-ref', '--sort=-committerdate', '--count=30', '--format=%(refname:short)', 'refs/heads'], { timeoutMs: 10_000 })
     return { ok: true, root, github: await githubRepoOf(root).catch(() => null), branches: branches.stdout.split('\n').filter(Boolean) }
+  }
+
+  // --- comments -----------------------------------------------------------------------------------
+  if (a === 'boards' && id && b === 'comments') {
+    if (method === 'GET') {
+      s.boards.getBoard(id)
+      const resolved = url.searchParams.get('resolved')
+      return { threads: s.comments.threads({ board: id, item: url.searchParams.get('item') ?? undefined, resolved: resolved === 'all' ? undefined : resolved === 'true' }) }
+    }
+    if (method === 'POST') {
+      const input = await r.body()
+      const text = String(input.text ?? '')
+      const thread = s.comments.create(id, { item: typeof input.item === 'string' ? input.item : null, author: 'you', text })
+      return { thread, job: answerIfAsked(s, thread, text) }
+    }
+  }
+  if (a === 'comment-threads' && id && method === 'POST') {
+    if (b === 'replies') {
+      const input = await r.body()
+      const text = String(input.text ?? '')
+      // Checked before the reply is kept, so a refused ask leaves the thread as it was.
+      if (mentionsClaude(text) && answering(s, id)) throw new InvalidChange('Claude is already answering this thread.')
+      // Asking Claude in a resolved thread reopens it: the answer is still to come.
+      const thread = s.comments.reply(id, { author: 'you', text, resolve: mentionsClaude(text) ? false : undefined })
+      return { thread, job: answerIfAsked(s, thread, text) }
+    }
+    if (b === 'resolve') {
+      const input = await r.body()
+      return { thread: s.comments.resolve(id, input.resolved !== false) }
+    }
   }
 
   // --- citations, exports, agents on a board -------------------------------------------------------

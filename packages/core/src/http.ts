@@ -45,7 +45,8 @@ export function createHttpServer(options: HttpOptions): { server: Server; token:
   const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`])
   const planRuns = new Set<AbortController>()
 
-  const view = (id: string) => ({ board: store.getBoard(id), history: store.history(id), proposals: store.proposals(id) })
+  // Open comment threads ride along with the board, so badges and the Comments tab follow every refresh.
+  const view = (id: string) => ({ board: store.getBoard(id), history: store.history(id), proposals: store.proposals(id), comments: services.comments.threads({ board: id, resolved: false }) })
 
   async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
     const chunks: Buffer[] = []

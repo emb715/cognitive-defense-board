@@ -45,7 +45,10 @@
     { "name": "change_timeline", "description": "Read a change's evidence in time order, with citations." },
     { "name": "whathappened_evidence", "description": "The evidence pack for explaining a change, with citable handles." },
     { "name": "whathappened_write", "description": "Write the cited \"What happened\" board from the chat's findings." },
-    { "name": "defense_status", "description": "How ready you are to defend a change, area by area." }
+    { "name": "change_stack", "description": "Read a change's PR stack: PRs in order, with each PR's board and the overview." },
+    { "name": "defense_status", "description": "How ready you are to defend a change, area by area." },
+    { "name": "comments_list", "description": "List the open comment threads on your boards, with every comment in them." },
+    { "name": "comment_reply", "description": "Reply in a comment thread, and optionally resolve it." }
   ],
   "compatibility": {
     "platforms": ["darwin", "win32"],

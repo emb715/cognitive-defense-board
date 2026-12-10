@@ -5,6 +5,7 @@ import { api, watchChanges, type BoardSummary, type BoardView, type ChangeSummar
 import { Canvas } from './Canvas.tsx'
 import { BriefPage } from './brief.tsx'
 import { ChangePage, ChangesList, NewChangeDialog } from './changes.tsx'
+import { commentCounts, CommentsPanel } from './comments.tsx'
 import { DefensePanel } from './defense.tsx'
 import { SummaryPanel } from './summary.tsx'
 import { Icon } from './icons.tsx'
@@ -39,11 +40,13 @@ export function App() {
   const [planOpen, setPlanOpen] = useState(false)
   const [changeOpen, setChangeOpen] = useState(false)
   const [ask, setAsk] = useState<string[] | null>(null)
-  const [panel, setPanel] = useState<'summary' | 'suggestions' | 'defense' | null>('suggestions')
+  const [panel, setPanel] = useState<'summary' | 'suggestions' | 'defense' | 'comments' | null>('suggestions')
   /** Readiness tracked for the linked change: grades show only when it is on. */
   const [readiness, setReadinessState] = useState(false)
   /** Sections the Summary tab asked the canvas to show. */
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
+  /** The item whose comment threads the Comments tab shows; null for all of them. */
+  const [commentFocus, setCommentFocus] = useState<string | null>(null)
   /** Test mode: on only when you ask for it. While on, the board's answers are hidden. */
   const [testing, setTesting] = useState(false)
   /** A guided tour of the board's sections. Never while testing: the board is closed then. */
@@ -105,6 +108,7 @@ export function App() {
   useEffect(() => {
     setTesting(false)
     setTouring(false)
+    setCommentFocus(null)
     setPanel(p => (p === 'defense' || p === 'summary' ? 'suggestions' : p))
   }, [boardId])
   // A test hides the board's answers; a tour shows them, so starting a test ends the tour.
@@ -208,7 +212,23 @@ export function App() {
     [say]
   )
   const onHand = useCallback((id: string) => boardId && void startJob(() => api.hand(boardId, id)), [boardId, startJob])
-  const busyItems = useMemo(() => new Set(jobs.filter(j => j.state === 'running' && j.item).map(j => j.item!)), [jobs])
+  // An agent answering a comment works in the thread, not on the item: the item stays free.
+  const busyItems = useMemo(() => new Set(jobs.filter(j => j.state === 'running' && j.item && j.kind !== 'comment').map(j => j.item!)), [jobs])
+  const answering = useMemo(() => new Set(jobs.filter(j => j.state === 'running' && j.kind === 'comment' && j.thread).map(j => j.thread!)), [jobs])
+  const counts = useMemo(() => commentCounts(view?.comments ?? []), [view?.comments])
+  const openComments = useCallback((id: string) => {
+    setCommentFocus(id)
+    setPanel('comments')
+  }, [])
+  /** Write a comment or reply, show the board with it, and show the job if it asked @claude. True when kept. */
+  const writeComment = async (work: () => Promise<{ thread: unknown; job?: Job }>) => {
+    const done = await run(async () => {
+      const { job } = await work()
+      if (job) setJobs(j => [job, ...j.filter(x => x.id !== job.id)])
+      return boardId ? api.board(boardId) : {}
+    })
+    return done !== null
+  }
 
   const newBoard = async () => {
     const created = await run(() => api.create('Untitled board'))
@@ -403,22 +423,25 @@ export function App() {
                   openCitation={openCitation}
                   touring={touring && !testing}
                   onTourEnd={endTour}
+                  comments={counts}
+                  onComments={openComments}
                 />
               </ReactFlowProvider>
             </div>
             {panel && (
               <aside className="panel" aria-label="Side panel">
-                {linked && (
-                  <div className="tabs" role="tablist">
-                    <button className="tab" role="tab" aria-selected={panel === 'summary'} onClick={() => setPanel('summary')}>Summary</button>
-                    {readiness && (
-                      <button className="tab" role="tab" aria-selected={panel === 'defense'} onClick={() => setPanel('defense')}>Readiness</button>
-                    )}
-                    <button className="tab" role="tab" aria-selected={panel === 'suggestions'} onClick={() => setPanel('suggestions')}>
-                      Suggestions{pending ? ` (${pending})` : ''}
-                    </button>
-                  </div>
-                )}
+                <div className="tabs" role="tablist">
+                  {linked && <button className="tab" role="tab" aria-selected={panel === 'summary'} onClick={() => setPanel('summary')}>Summary</button>}
+                  {linked && readiness && (
+                    <button className="tab" role="tab" aria-selected={panel === 'defense'} onClick={() => setPanel('defense')}>Readiness</button>
+                  )}
+                  <button className="tab" role="tab" aria-selected={panel === 'suggestions'} onClick={() => setPanel('suggestions')}>
+                    Suggestions{pending ? ` (${pending})` : ''}
+                  </button>
+                  <button className="tab" role="tab" aria-selected={panel === 'comments'} onClick={() => setPanel('comments')}>
+                    Comments{view.comments.length ? ` (${view.comments.length})` : ''}
+                  </button>
+                </div>
                 {panel === 'summary' && linked ? (
                   <SummaryPanel
                     items={view.board.items}
@@ -427,6 +450,18 @@ export function App() {
                     onReadiness={on => void changeReadiness(on)}
                     onOpenBrief={() => go({ kind: 'brief', id: linked.id })}
                     onFocus={id => setFocus(f => ({ id, n: (f?.n ?? 0) + 1 }))}
+                  />
+                ) : panel === 'comments' ? (
+                  <CommentsPanel
+                    board={view.board}
+                    threads={view.comments}
+                    focus={commentFocus}
+                    answering={answering}
+                    onFocus={setCommentFocus}
+                    onComment={(item, text) => writeComment(() => api.comment(view.board.id, item, text))}
+                    onReply={(thread, text) => writeComment(() => api.reply(thread, text))}
+                    onResolve={(thread, resolved) => void writeComment(() => api.resolveThread(thread, resolved))}
+                    onShowSuggestions={() => setPanel('suggestions')}
                   />
                 ) : panel === 'defense' && linked && readiness ? (
                   <DefensePanel

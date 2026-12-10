@@ -109,6 +109,8 @@ export type Proposal = {
   summary: string
   at: number
   items: ProposalItem[]
+  /** The comment thread whose agent reply suggested these, if any. */
+  thread?: string
 }
 
 // --- plans ---------------------------------------------------------------------------------------

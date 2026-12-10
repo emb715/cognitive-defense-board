@@ -165,6 +165,24 @@ create table if not exists proposal_items (
   state text not null,
   receipt integer
 );
+
+-- Comment threads. A thread is its first comment (id = thread); replies share its thread id.
+-- item is the board item it is about, or null for the whole board. Threads stay when their item is
+-- deleted (an undo can bring the item back) and go with the board. resolved is kept on the first
+-- comment. proposal links an agent's reply to the changes it suggested. Secrets stripped before insert.
+create table if not exists comments (
+  id text primary key,
+  board text not null references boards(id) on delete cascade,
+  thread text not null,
+  item text,
+  author text not null,
+  text text not null,
+  at integer not null,
+  resolved integer not null default 0,
+  proposal text,
+  redactions integer not null default 0
+);
+create index if not exists comments_board on comments(board, thread);
 `
 
 export function openDb(path = join(dataHome(), 'boards.db')): DatabaseSync {

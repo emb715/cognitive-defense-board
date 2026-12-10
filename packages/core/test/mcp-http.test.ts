@@ -7,7 +7,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createHttpServer } from '../src/http.ts'
 import { createMcpServer } from '../src/mcp.ts'
 import type { ModelRunner } from '../src/model.ts'
-import { freshStore } from './helpers.ts'
+import { CommentStore } from '../src/comments.ts'
+import { freshStore, note } from './helpers.ts'
 
 async function connect() {
   const { store } = freshStore()
@@ -28,7 +29,7 @@ describe('MCP tools', () => {
     const { tools } = await client.listTools()
     assert.deepEqual(tools.map(t => t.name).sort(), [
       'board_create', 'board_export', 'board_list', 'board_propose', 'board_read', 'change_collect', 'change_create', 'change_list', 'change_stack',
-      'change_timeline', 'defense_status', 'sessions_list', 'transcript_add', 'whathappened_evidence', 'whathappened_write'
+      'change_timeline', 'comment_reply', 'comments_list', 'defense_status', 'sessions_list', 'transcript_add', 'whathappened_evidence', 'whathappened_write'
     ])
   })
 
@@ -83,6 +84,29 @@ describe('MCP tools', () => {
     const missing = await call('board_read', { board: 'zzz' })
     assert.equal(missing.isError, true)
     assert.deepEqual(missing.boards, ['Alpha'])
+  })
+
+  test('a chat picks up open comment threads and replies, never as the person', async () => {
+    const { store, call } = await connect()
+    const comments = new CommentStore(store.db)
+    const board = store.createBoard({ name: 'Auth' }, [{ id: 'i_cookie', ...note('Session cookie') }])
+    const other = store.createBoard({ name: 'Other' })
+    const thread = comments.create(board.id, { item: 'i_cookie', author: 'you', text: 'Why a cookie?' })
+    const done = comments.create(other.id, { author: 'you', text: 'Old question' })
+    comments.resolve(done.id)
+
+    const all = await call('comments_list')
+    assert.deepEqual(all.threads.map((t: { thread: string }) => t.thread), [thread.id])
+    assert.match(all.threads[0].about, /note i_cookie: Session cookie/)
+    assert.equal(all.threads[0].board_name, 'Auth')
+    assert.equal((await call('comments_list', { board: 'Other', include_resolved: true })).threads.length, 1)
+    assert.equal((await call('comments_list', { board: 'nope' })).isError, true)
+
+    const replied = await call('comment_reply', { thread: thread.id, text: 'Because it is httpOnly.', resolve: true, as: 'you' })
+    assert.equal(replied.resolved, true)
+    assert.deepEqual(comments.thread(thread.id).comments.map(c => c.author), ['you', 'claude'])
+    assert.equal((await call('comments_list')).threads.length, 0)
+    assert.equal((await call('comment_reply', { thread: 'c_nope', text: 'x' })).isError, true)
   })
 })
 

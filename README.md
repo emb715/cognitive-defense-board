@@ -199,6 +199,25 @@ has rather than losing its work.
 
 Agent sessions are never saved, so they never show up among the transcripts the board reads.
 
+## Comments
+
+Leave a comment on any note, card, text, section or arrow, or on the whole board. A badge on the item
+shows how many comments its open threads hold; a selected item shows **+** to start one. The badge
+opens the **Comments** tab beside Suggestions, which lists open threads (all of them, or one item's).
+Write, reply and resolve there; resolved threads leave the list and their badges.
+
+Mention **`@claude`** in a comment or reply to ask an agent. Only that mention calls a model. A
+background job (with the usual limits, progress and Stop, one per thread at a time) reads the item,
+the items around it, its evidence and the thread. On a board that explains a change, it also reads
+the code snapshot. Then it replies in the thread. It never edits the board: changes it wants become a
+proposal from the comment, waiting in **Suggestions** and linked from its reply.
+
+Comments are stripped of secrets before they are stored, like transcripts. They go with their board.
+A thread stays when its item is deleted, since undo can bring the item back.
+
+Any MCP client can answer threads too: `comments_list` picks up open threads and `comment_reply`
+replies or resolves. A client never writes as you, and changes still go through `board_propose`.
+
 ## Export
 
 **Export** on any board gives Markdown, CSV (one row per item; formula-looking cells are defused),
@@ -221,6 +240,7 @@ the board's side: the chat does the thinking.
 | `whathappened_evidence`, `whathappened_write` | The chat reads the evidence pack (a long change slice by slice, with `slice: 1, 2, …`) and writes the cited board itself |
 | `change_stack` | A change's PRs in dependency order, with each PR's child change and board and the overview board |
 | `defense_status` | Readiness and where each area stands |
+| `comments_list`, `comment_reply` | Pick up open comment threads and reply in them, optionally resolving |
 
 Claude Code:
 
@@ -277,7 +297,8 @@ Nothing calls a model until you click or a chat asks. These make model calls, an
 - New from plan, Explain what happened, Suggest groups, and the route's final brief: one tool-less
   call each.
 - Each graded Defense answer: one call.
-- Hand to Claude, Ask about this, Run the route: read-only agents, under the limits above.
+- Hand to Claude, Ask about this, Run the route, and a comment that mentions `@claude`: read-only
+  agents, under the limits above.
 
 ## Safety
 
