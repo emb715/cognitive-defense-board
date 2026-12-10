@@ -12,7 +12,8 @@ const PATHS = {
   sparkle: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z',
   inbox: 'M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5',
   chevron: 'M7 10l5 5 5-5',
-  diagram: 'M3 4h7v5H3zM14 15h7v5h-7zM6.5 9v5.5a2 2 0 0 0 2 2H14M3 15h5v5H3z'
+  diagram: 'M3 4h7v5H3zM14 15h7v5h-7zM6.5 9v5.5a2 2 0 0 0 2 2H14M3 15h5v5H3z',
+  comment: 'M5 5h14v10H10l-5 4z'
 } as const
 
 export type IconName = keyof typeof PATHS

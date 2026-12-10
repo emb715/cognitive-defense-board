@@ -47,6 +47,8 @@ export function App() {
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
   /** The item whose comment threads the Comments tab shows; null for all of them. */
   const [commentFocus, setCommentFocus] = useState<string | null>(null)
+  /** The pinned thread last opened from the board: marked in the Comments tab and on its pin. */
+  const [openPin, setOpenPin] = useState<string | null>(null)
   /** Test mode: on only when you ask for it. While on, the board's answers are hidden. */
   const [testing, setTesting] = useState(false)
   /** A guided tour of the board's sections. Never while testing: the board is closed then. */
@@ -110,6 +112,7 @@ export function App() {
     setTesting(false)
     setTouring(false)
     setCommentFocus(null)
+    setOpenPin(null)
     setPanel(p => (p === 'defense' || p === 'summary' ? 'suggestions' : p))
   }, [boardId])
   // A test hides the board's answers; a tour shows them, so starting a test ends the tour.
@@ -219,6 +222,12 @@ export function App() {
   const counts = useMemo(() => commentCounts(view?.comments ?? []), [view?.comments])
   const openComments = useCallback((id: string) => {
     setCommentFocus(id)
+    setOpenPin(null)
+    setPanel('comments')
+  }, [])
+  const openPinThread = useCallback((thread: string) => {
+    setCommentFocus(null)
+    setOpenPin(thread)
     setPanel('comments')
   }, [])
   /** Write a comment or reply, show the board with it, and show the job if it asked @claude. True when kept. */
@@ -448,6 +457,19 @@ export function App() {
                   onTourEnd={endTour}
                   comments={counts}
                   onComments={openComments}
+                  activePin={panel === 'comments' ? openPin : null}
+                  onPin={async (at, text) => {
+                    let made = ''
+                    const kept = await writeComment(async () => {
+                      const result = await api.pin(view.board.id, at, text)
+                      made = result.thread.id
+                      return result
+                    })
+                    if (kept) openPinThread(made)
+                    return kept
+                  }}
+                  onOpenPin={openPinThread}
+                  onMovePin={(thread, at) => void writeComment(() => api.movePin(thread, at))}
                 />
               </ReactFlowProvider>
             </div>
@@ -485,6 +507,11 @@ export function App() {
                     onReply={(thread, text) => writeComment(() => api.reply(thread, text))}
                     onResolve={(thread, resolved) => void writeComment(() => api.resolveThread(thread, resolved))}
                     onShowSuggestions={() => setPanel('suggestions')}
+                    highlight={openPin}
+                    onGoToPin={thread => {
+                      setOpenPin(thread)
+                      setFocus(f => ({ id: thread, n: (f?.n ?? 0) + 1 }))
+                    }}
                   />
                 ) : panel === 'defense' && linked && readiness ? (
                   <DefensePanel

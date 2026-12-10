@@ -29,12 +29,14 @@ import { THREAT_TITLE } from '../../core/src/context-diagrams.ts'
 import { CitePreviewLayer } from './cite-preview.tsx'
 import { edgeTypes } from './edges.tsx'
 import { NodeActionsContext, nodeTypes, type ItemNode, type NodeActions } from './nodes.tsx'
+import { PinLayer } from './pins.tsx'
+import type { Point } from '../../core/src/comments.ts'
 import { tourStops } from './tour.ts'
 import { TourBar } from './TourBar.tsx'
 import { FilterBar } from './FilterBar.tsx'
 import { areasOf, filterMatches, foldable, isFiltering, kindsOf, loadExpanded, saveExpanded, stepMatch, type BoardFilter } from './scan.ts'
 
-export type Tool = 'select' | 'area' | 'pen'
+export type Tool = 'select' | 'area' | 'pen' | 'comment'
 type Apply = (changes: Change[], options?: { undoable?: boolean; label?: string }) => Promise<{ ids: string[] } | null>
 
 type Props = {
@@ -59,6 +61,11 @@ type Props = {
   /** Open comments per item, and opening an item's threads. */
   comments: Record<string, number>
   onComments: (id: string) => void
+  /** Comment pins: the one whose thread is open, writing a new one, opening and moving one. */
+  activePin?: string | null
+  onPin?: (at: Point, text: string) => Promise<boolean>
+  onOpenPin?: (thread: string) => void
+  onMovePin?: (thread: string, at: Point) => void
 }
 
 const isTyping = (target: EventTarget | null) =>
@@ -73,7 +80,7 @@ const SWATCH: Record<NoteColor, string> = {
   purple: 'var(--note-purple)'
 }
 
-export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, closedBook, standings, focus, onHand, onAsk, openCitation, touring, onTourEnd, comments, onComments }: Props) {
+export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, closedBook, standings, focus, onHand, onAsk, openCitation, touring, onTourEnd, comments, onComments, activePin = null, onPin, onOpenPin, onMovePin }: Props) {
   const flow = useReactFlow()
   // The minimap is off unless asked for; the choice is remembered on this device.
   const [minimap, setMinimap] = useState(() => localStorage.getItem('cdb.minimap') === 'on')
@@ -91,9 +98,15 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
     const all = draft && !view.board.items.some(i => i.id === draft.id) ? [...view.board.items, draft] : view.board.items
     return standings ? all : withoutStandings(all)
   }, [view.board.items, draft, standings])
-  // Asked from outside (the Summary tab's section list): bring that item into view.
+  const pins = useMemo(() => view.comments.filter(t => t.pin && !t.resolved), [view.comments])
+  const pinsRef = useRef(pins)
+  pinsRef.current = pins
+  // Asked from outside (the Summary tab's section list, a pin's Go to it): bring that item or pin into view.
   useEffect(() => {
-    if (focus) void flow.fitView({ nodes: [{ id: focus.id }], padding: 0.15, maxZoom: 1, duration: 300 })
+    if (!focus) return
+    const pin = pinsRef.current.find(t => t.id === focus.id)?.pin
+    if (pin) void flow.setCenter(pin.x, pin.y, { zoom: Math.max(flow.getZoom(), 1), duration: 300 })
+    else void flow.fitView({ nodes: [{ id: focus.id }], padding: 0.15, maxZoom: 1, duration: 300 })
   }, [focus, flow])
   const itemMap = useMemo(() => new Map(items.map(item => [item.id, item])), [items])
   const diagrams = useMemo(() => flowDiagrams(items), [items])
@@ -110,6 +123,12 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set())
   const [editingId, setEditingId] = useState<string | null>(null)
   const [tool, setTool] = useState<Tool>('select')
+  /** Where a comment pin is being written with the Comment tool; null when none is. */
+  const [pending, setPending] = useState<Point | null>(null)
+  // Leaving the Comment tool drops a pin that was never written.
+  useEffect(() => {
+    if (tool !== 'comment') setPending(null)
+  }, [tool])
   const [color, setColor] = useState<NoteColor>('yellow')
   const nodesRef = useRef(nodes)
   nodesRef.current = nodes
@@ -135,6 +154,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
     setFilter({})
     setMatchAt(-1)
     setOffer(null)
+    setPending(null)
     setExpanded(loadExpanded(localStorage, view.board.id))
     const timer = window.setTimeout(() => void flow.fitView({ padding: 0.15, maxZoom: 1, duration: 0 }), 60)
     return () => window.clearTimeout(timer)
@@ -620,6 +640,10 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
         setTool(t => (t === 'pen' ? 'select' : 'pen'))
       } else if (key === 'l') {
         setTool(t => (t === 'area' ? 'select' : 'area'))
+      } else if (key === 'c' && onPin) {
+        setTool(t => (t === 'comment' ? 'select' : 'comment'))
+      } else if (key === 'escape' && pending) {
+        setPending(null)
       } else if (key === 'escape' || key === 'v') {
         setTool('select')
         if (key === 'escape') select([])
@@ -684,6 +708,19 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
           onNodeDragStop={commitPositions}
           onSelectionDragStop={commitPositions}
           onConnect={onConnect}
+          onPaneClick={event => {
+            if (tool === 'comment') setPending(flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }))
+          }}
+          onNodeClick={(_, node) => {
+            if (tool !== 'comment') return
+            setPending(null)
+            onComments(node.id)
+          }}
+          onEdgeClick={(_, edge) => {
+            if (tool !== 'comment') return
+            setPending(null)
+            onComments(edge.id)
+          }}
           onNodeDoubleClick={(_, node) => node.type !== 'stroke' && setEditingId(node.id)}
           onEdgeDoubleClick={(_, edge) => {
             const arrow = itemMap.get(edge.id)
@@ -696,7 +733,8 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
           selectionKeyCode="Shift"
           multiSelectionKeyCode={['Meta', 'Control']}
           selectionOnDrag={tool === 'area'}
-          panOnDrag={tool === 'select'}
+          panOnDrag={tool === 'select' || tool === 'comment'}
+          nodesDraggable={tool !== 'comment'}
           selectionMode={SelectionMode.Partial}
           zoomOnDoubleClick={false}
           panOnScroll
@@ -719,6 +757,22 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
           <svg className="pen-layer" onPointerDown={onPenDown} onPointerMove={onPenMove} onPointerUp={onPenUp} onPointerCancel={() => { inkPoints.current = null; setInk([]) }}>
             <path d={inkPath} strokeWidth={3} />
           </svg>
+        )}
+
+        {!current && onPin && (
+          <PinLayer
+            pins={pins}
+            pending={pending}
+            active={activePin}
+            onOpen={id => onOpenPin?.(id)}
+            onMove={(id, at) => onMovePin?.(id, at)}
+            onSend={async text => {
+              const kept = pending ? await onPin(pending, text) : false
+              if (kept) setPending(null)
+              return kept
+            }}
+            onCancel={() => setPending(null)}
+          />
         )}
 
         {items.length === 0 && (
@@ -760,6 +814,17 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
             <button className="icon-btn" aria-pressed={tool === 'pen'} title="Pen (P)" onClick={() => setTool(t => (t === 'pen' ? 'select' : 'pen'))}>
               <Icon name="pen" />
             </button>
+            {onPin && (
+              <button
+                className="icon-btn"
+                aria-pressed={tool === 'comment'}
+                aria-label="Comment"
+                title="Comment (C): click an item to comment on it, or anywhere else to drop a pin"
+                onClick={() => setTool(t => (t === 'comment' ? 'select' : 'comment'))}
+              >
+                <Icon name="comment" />
+              </button>
+            )}
           </div>
           <div className="bar-divider" />
           <div className="bar-group">
