@@ -25,7 +25,7 @@ export function extractJson(reply: string): unknown {
   const body = fenced ? fenced[1]! : reply
   const start = body.indexOf('{')
   const end = body.lastIndexOf('}')
-  if (start < 0 || end <= start) throw new ModelError('the reply held no JSON object')
+  if (start < 0 || end <= start) throw new ModelError(`the reply held no JSON object (it began: "${reply.trim().slice(0, 120)}")`)
   try {
     return JSON.parse(body.slice(start, end + 1))
   } catch {
