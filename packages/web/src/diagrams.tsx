@@ -133,7 +133,7 @@ export function heatFor(items: Item[], lead: Item): HeatTile[] {
 const STANDING: Record<string, string> = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" }
 
 /** One tile per area, sized by lines changed and coloured by how it was defended. A tile takes you to its card. */
-export function HeatMap({ tiles, go }: { tiles: HeatTile[]; go: (id: string) => void }) {
+export function HeatMap({ tiles, go, offer }: { tiles: HeatTile[]; go: (id: string) => void; offer?: (area: string) => void }) {
   const { w: W, h: H } = HEAT_SHAPE
   const laid = layoutTreemap(tiles.map(t => ({ id: t.id, value: t.additions + t.deletions })), W, H)
   return (
@@ -142,8 +142,8 @@ export function HeatMap({ tiles, go }: { tiles: HeatTile[]; go: (id: string) => 
         const t = tiles.find(x => x.id === r.id)!
         const roomy = r.w > 90 && r.h > 44
         return (
-          <g key={r.id} className="tile" data-status={t.status ?? 'unasked'} onClick={() => go(r.id)}>
-            <title>{`${t.name}\n${t.files} file${t.files === 1 ? '' : 's'}, +${t.additions} −${t.deletions}\n${t.status ? STANDING[t.status] : 'Not asked yet'}\nClick to go to its card`}</title>
+          <g key={r.id} className="tile" data-status={t.status ?? 'unasked'} onClick={() => { go(r.id); offer?.(t.name) }}>
+            <title>{`${t.name}\n${t.files} file${t.files === 1 ? '' : 's'}, +${t.additions} −${t.deletions}\n${t.status ? STANDING[t.status] : 'Not asked yet'}\nClick to go to its card${offer ? ', and to offer it as a filter' : ''}`}</title>
             <rect x={r.x + 2} y={r.y + 2} width={Math.max(0, r.w - 4)} height={Math.max(0, r.h - 4)} rx={6} />
             {roomy && (
               <>
@@ -174,7 +174,7 @@ export function impactFor(items: Item[], lead: Item): { cards: ImpactCard[]; are
 }
 
 /** Outside areas that depend on the change, joined to the changed areas they use. Each box goes to its card. */
-export function ImpactGraph({ cards, areaCard, go }: { cards: ImpactCard[]; areaCard: Record<string, string>; go: (id: string) => void }) {
+export function ImpactGraph({ cards, areaCard, go, offer }: { cards: ImpactCard[]; areaCard: Record<string, string>; go: (id: string) => void; offer?: (area: string) => void }) {
   const l = layoutImpact(cards)
   const { w, h } = l.box
   return (
@@ -190,7 +190,7 @@ export function ImpactGraph({ cards, areaCard, go }: { cards: ImpactCard[]; area
         </path>
       ))}
       {l.outside.map(o => (
-        <g key={o.id} className="dep" onClick={() => go(o.id)}>
+        <g key={o.id} className="dep" onClick={() => { go(o.id); offer?.(o.name) }}>
           <title>{`${o.name}: ${o.places} place${o.places === 1 ? '' : 's'} depend on the change${o.imports ? `, ${o.imports} by import` : ', found by name only'}\nClick to go to its card`}</title>
           <rect x={o.x} y={o.y} width={w} height={h} rx={8} data-by-name={o.imports ? undefined : true} />
           <text x={o.x + 12} y={o.y + 22} className="node-name">{o.name.length > 28 ? `…${o.name.slice(-27)}` : o.name}</text>
@@ -200,7 +200,7 @@ export function ImpactGraph({ cards, areaCard, go }: { cards: ImpactCard[]; area
       {l.inside.map(i => {
         const card = areaCard[i.name]
         return (
-          <g key={i.name} className="changed" data-linked={card ? true : undefined} onClick={card ? () => go(card) : undefined}>
+          <g key={i.name} className="changed" data-linked={card ? true : undefined} onClick={() => { if (card) go(card); offer?.(i.name) }}>
             <title>{`${i.name}: changed here; ${i.n} place${i.n === 1 ? '' : 's'} outside use it${card ? '\nClick to go to its card' : ''}`}</title>
             <rect x={i.x} y={i.y} width={w} height={h} rx={8} />
             <text x={i.x + 12} y={i.y + 22} className="node-name">{i.name.length > 28 ? `…${i.name.slice(-27)}` : i.name}</text>
