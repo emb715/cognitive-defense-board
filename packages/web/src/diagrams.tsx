@@ -1,7 +1,9 @@
 import { HEAT_SHAPE, HEAT_TITLE, LANES, areaStats, episodeStats, impactStats, layoutFlow, layoutImpact, layoutTimeline, layoutSequence, layoutTreemap, parseSequence, type FlowInput } from '../../core/src/diagrams.ts'
 import { splitHunks } from '../../core/src/defense/diffs.ts'
+import type { KeyboardEvent } from 'react'
 import type { Item } from '../../core/src/types.ts'
 import type { CitationInfo } from './api.ts'
+import { previewProps } from './cite-preview.tsx'
 
 /**
  * Diagrams drawn from the board's own cards, so editing a card or an arrow redraws them:
@@ -57,7 +59,7 @@ export function FlowDiagram({ input }: { input: FlowInput }) {
   )
 }
 
-/** A sequence card as lifelines. A step anchored to code opens that line when clicked. */
+/** A sequence card as lifelines. A step anchored to code previews it on hover or focus, and opens that line when clicked. */
 export function SequenceDiagram({ body, evidence, citations, open }: { body: string; evidence: string[]; citations: Record<string, CitationInfo>; open: (c: CitationInfo) => void }) {
   const { steps } = parseSequence(body)
   if (!steps.length) return null
@@ -86,8 +88,23 @@ export function SequenceDiagram({ body, evidence, citations, open }: { body: str
         const code = codeFor(st.path, st.line)
         const where = st.path ? ` (${st.path}${st.line ? `:${st.line}` : ', line not found'})` : ''
         return (
-          <g key={st.n} className="step" data-anchored={code ? true : undefined} onClick={code ? () => open(code) : undefined}>
-            <title>{`${st.n}. ${st.label}${where}${code ? '\nClick to open the code' : ''}`}</title>
+          <g
+            key={st.n}
+            className="step"
+            {...(code
+              ? {
+                  'data-anchored': true,
+                  role: 'button',
+                  tabIndex: 0,
+                  'aria-label': `${st.n}. ${st.label}${where}`,
+                  ...previewProps(code),
+                  onClick: () => open(code),
+                  onKeyDown: (e: KeyboardEvent<SVGGElement>) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open(code))
+                }
+              : {})}
+          >
+            {/* An anchored step previews its code instead of a native tooltip. */}
+            {!code && <title>{`${st.n}. ${st.label}${where}`}</title>}
             {st.self ? (
               <path d={`M${st.x1} ${st.y} h30 v14 h-26`} markerEnd="url(#seq-arrow)" />
             ) : (

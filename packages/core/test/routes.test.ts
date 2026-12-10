@@ -119,6 +119,7 @@ describe('HTTP: changes, defense and exports', () => {
     const boardId = new EvidenceStore(s.db).change(change.id).board!
     const cites = await json(`/api/boards/${boardId}/citations`)
     assert.ok(Object.values(cites.citations).some((c: any) => /^transcript /.test(c.label)))
+    assert.ok(Object.values(cites.citations).some((c: any) => /^transcript /.test(c.label) && (c.by === 'you' || c.by === 'claude')), 'a session message says who spoke')
     const arrowEvidence = s.boards.getBoard(boardId).items.flatMap(i => (i.kind === 'arrow' ? (i.evidence ?? []) : []))
     for (const id of arrowEvidence) assert.ok(cites.citations[id], 'an arrow\'s evidence resolves like a card\'s')
 

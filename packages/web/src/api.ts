@@ -9,7 +9,7 @@ import type { Stack, StackPr } from '../../core/src/whathappened/stack.ts'
 
 export type { Stack, StackPr }
 export type { AnswerKey, AreaStanding, QuestionStanding, ChangeScope, ChangeSummary, Citation, Grade, Job, Question, Work }
-export type CitationInfo = Citation & { title: string; kind: string; source: string; at: number; text: string; redactions: number }
+export type CitationInfo = Citation & { title: string; kind: string; source: string; at: number; text: string; redactions: number; /** Who it is by: an author, or "you" / "claude" in a session. */ by?: string }
 export type TimelineRecord = EvidenceRecord & { citation: Citation; redactions: number }
 export type DrillQuestion = Pick<Question, 'id' | 'kind' | 'area' | 'prompt' | 'card'> & Partial<Pick<Question, 'expected' | 'evidence'>>
 export type DrillView = { id: string; change: string; board: string; startedAt: number; finishedAt: number | null; readiness: number | null; questions: DrillQuestion[]; answers: Array<{ question: string; answer: string; grade: Grade; at: number }> }
