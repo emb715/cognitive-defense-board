@@ -180,4 +180,11 @@ describe('HTTP: changes, defense and exports', () => {
       s.model = model
     }
   })
+
+  test('deleting a change\'s board leaves the change without one, not pointing at nothing', async () => {
+    const { board, change } = await json('/api/demo', { method: 'POST', body: '{}' })
+    assert.equal(s.evidence.change(change).board, board)
+    await json(`/api/boards/${board}`, { method: 'DELETE' })
+    assert.equal(s.evidence.change(change).board, null)
+  })
 })

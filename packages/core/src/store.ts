@@ -163,6 +163,8 @@ export class BoardStore {
     this.tx(() => {
       this.row(id)
       this.db.prepare(`delete from boards where id = ?`).run(id)
+      // A change explained on this board has no board any more (its evidence stays).
+      this.db.prepare(`update changes set board = null where board = ?`).run(id)
       this.tick()
     })
   }
