@@ -41,6 +41,12 @@ Open http://127.0.0.1:4319. In the Claude desktop app's Code tab, the `board` en
 Everything lives in `~/.cognitive-defense/` (override with `CDB_HOME`): `boards.db` and the code
 snapshots agents read.
 
+
+**See every component at once:** `npm run kitchensink` builds a "Kitchen sink" board from a small demo
+repository (a refunds feature with real git history) and hand-written findings: every diagram, card
+kind, the whiteboard basics, a comment thread and a waiting suggestion. No model call; running it
+again replaces it. It prints the board's link.
+
 ## Explain finished work: "What happened"
 
 1. **Changes → Explain a piece of work.** Name it and say what it covers, in any mix: a repository,

@@ -35,7 +35,15 @@ switch (command) {
     await runMcp()
     break
   }
+  case 'kitchensink': {
+    // A board showing every component with sample data; no model call.
+    const [{ kitchenSink }, { BoardStore }] = await Promise.all([import('./demo.ts'), import('./store.ts')])
+    const { board } = await kitchenSink(new BoardStore())
+    const port = process.env.CDB_PORT ?? 4319
+    console.log(`Kitchen sink ready: http://127.0.0.1:${port}/#/board/${board}`)
+    break
+  }
   default:
-    console.error('usage: cdb serve [--port 4319] [--web <dir>] | cdb mcp')
+    console.error('usage: cdb serve [--port 4319] [--web <dir>] | cdb mcp | cdb kitchensink')
     process.exit(command ? 1 : 0)
 }
