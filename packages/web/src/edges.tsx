@@ -1,6 +1,7 @@
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, type Edge, type EdgeProps } from '@xyflow/react'
 import { useContext, useState } from 'react'
 import type { CitationInfo } from './api.ts'
+import { previewProps } from './cite-preview.tsx'
 import { NodeActionsContext } from './nodes.tsx'
 
 export type CitedEdgeData = { evidence: string[] }
@@ -33,7 +34,7 @@ export function CitedEdgeView({ id, data, label, markerEnd, style, selected, ...
           {shown && cited.length > 0 && (
             <span className="cite-set">
               {cited.slice(0, 6).map((c, i) => (
-                <button key={i} className="cite" title={`${c.title}${c.open ? `\n${c.open}` : ''}`} onClick={() => actions?.openCitation(c)}>
+                <button key={i} className="cite" {...previewProps(c)} onClick={() => actions?.openCitation(c)}>
                   {c.label}
                 </button>
               ))}

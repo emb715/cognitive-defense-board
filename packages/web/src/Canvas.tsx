@@ -20,6 +20,7 @@ import { Icon } from './icons.tsx'
 import { bounds, boxOfNode, CLIP_PREFIX, copySelection, groupAt, itemPosition, pasteChanges, shortId, toEdges, toNodes } from './model.ts'
 import { HEAT_TITLE, IMPACT_TITLE, TIMELINE_TITLE } from '../../core/src/diagrams.ts'
 import { flowDiagrams, heatFor, impactFor, timelineFor } from './diagrams.tsx'
+import { CitePreviewLayer } from './cite-preview.tsx'
 import { edgeTypes } from './edges.tsx'
 import { NodeActionsContext, nodeTypes, type ItemNode, type NodeActions } from './nodes.tsx'
 
@@ -586,6 +587,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
             </>
           )}
         </div>
+        <CitePreviewLayer off={closedBook} />
       </div>
     </NodeActionsContext.Provider>
   )

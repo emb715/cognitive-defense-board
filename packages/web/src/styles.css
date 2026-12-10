@@ -9,7 +9,8 @@
  *                  .frame (a group), .board-text, .proposal (one change awaiting review),
  *                  .toast, .empty,
  *                  .tabs (switch between panel views), .meter (a 0–100 score), .record (one piece of
- *                  evidence in a timeline), .cite-set (a card's citations), .status-edge (defended /
+ *                  evidence in a timeline), .cite-set (a card's citations), .cite-preview (what a citation
+ *                  points to, on hover or focus), .status-edge (defended /
  *                  shaky / can't explain on a card), .job-strip (background work), .form-row,
  *                  .question and .grade (a test question), .scorecard and .more (Readiness), .test-head,
  *                  .closed-book (hides answers while testing),
@@ -276,6 +277,8 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 .sequence .step[data-anchored] { cursor: pointer; }
 .sequence .step[data-anchored] text { fill: var(--accent); }
 .sequence .step[data-anchored]:hover text { text-decoration: underline; }
+.sequence .step[data-anchored]:focus-visible { outline: none; }
+.sequence .step[data-anchored]:focus-visible text { text-decoration: underline; font-weight: 700; }
 .heat .tile { cursor: pointer; }
 .heat .tile rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
 .heat .tile[data-status='defended'] rect { fill: color-mix(in srgb, var(--ok) 28%, var(--surface)); }
@@ -417,6 +420,22 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 .cite:hover { border-color: var(--accent); }
 .cite[data-inferred] { color: var(--danger); border-style: dashed; cursor: default; }
 .cite[data-more] { color: var(--ink-3); cursor: default; }
+/* What a citation points to, shown on hover or focus. Drawn over everything, never over test mode. */
+.cite-preview {
+  position: fixed; z-index: 1000001; width: max-content; max-width: min(420px, calc(100vw - 2 * var(--s-2)));
+  display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink);
+  box-shadow: var(--shadow-2); font: var(--text-sm) / 1.4 var(--font); pointer-events: none;
+}
+.cite-preview-heading { font-weight: 600; overflow-wrap: anywhere; }
+.cite-preview[data-kind='code'] .cite-preview-heading { font-family: ui-monospace, monospace; font-size: var(--text-xs); }
+.cite-preview-meta { font-size: var(--text-xs); color: var(--ink-3); }
+.cite-preview-text { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.cite-preview-code {
+  margin: 0; padding: var(--s-2); max-height: 220px; overflow: hidden; border-radius: var(--r-sm); background: var(--surface-2);
+  font: var(--text-xs) / 1.45 ui-monospace, monospace; white-space: pre; tab-size: 2;
+}
+.cite-preview-foot { padding-top: var(--s-1); border-top: 1px solid var(--line); font-size: var(--text-xs); color: var(--ink-3); }
 
 /* Where a card's area stands after a Defense drill. */
 .card[data-status='defended'] { border-left: 4px solid var(--ok); }

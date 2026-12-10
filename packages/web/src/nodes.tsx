@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, type KeyboardEvent } from
 import type { CardRole, Item } from '../../core/src/types.ts'
 import type { FlowInput } from '../../core/src/diagrams.ts'
 import type { CitationInfo } from './api.ts'
+import { previewProps } from './cite-preview.tsx'
 import { DiffView, FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, TimelineStrip, type Episode, type HeatTile, type impactFor } from './diagrams.tsx'
 
 /** What a node can ask the board to do. Provided once by the canvas. */
@@ -262,7 +263,7 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
               <span className="cite" data-inferred title="No evidence backs this card">inferred</span>
             ) : (
               cited.slice(0, 8).map((c, i) => (
-                <button key={i} className="cite" title={`${c.title}${c.open ? `\n${c.open}` : ''}`} onClick={() => openCitation(c)}>
+                <button key={i} className="cite" {...previewProps(c)} onClick={() => openCitation(c)}>
                   {c.label}
                 </button>
               ))

@@ -30,7 +30,13 @@ export function citationsFor(s: Services, board: Board) {
   const change = s.evidence.changeForBoard(board.id)
   // Commit links need the GitHub repo; any GitHub record of the change names it.
   const gh = githubRepoFrom(records) ?? (change ? githubRepoFrom(s.evidence.timeline(change.id, { sources: ['github'], limit: 1 }).records) : undefined)
-  return Object.fromEntries(records.map(r => [r.id, { ...cite(r.ref, gh), title: r.title, kind: r.kind, source: r.source, at: r.at, text: r.text.slice(0, 1200), redactions: r.redactions }]))
+  return Object.fromEntries(records.map(r => [r.id, { ...cite(r.ref, gh), title: r.title, kind: r.kind, source: r.source, at: r.at, text: r.text.slice(0, 1200), redactions: r.redactions, ...byOf(r.kind, r.meta) }]))
+}
+
+/** Who a record is by, for a citation's preview: a commit or comment author, or who spoke in a session. */
+function byOf(kind: RecordKind, meta: Record<string, unknown>): { by?: string } {
+  if (kind === 'session_message' || kind === 'session_tool') return meta.role === 'user' ? { by: 'you' } : meta.role === 'assistant' ? { by: 'claude' } : {}
+  return typeof meta.author === 'string' && meta.author ? { by: meta.author.slice(0, 80) } : {}
 }
 
 /** A drill as the page sees it while it runs: no expected answers, no evidence, until a question is answered. */
