@@ -7,6 +7,8 @@ export type Job = {
   board?: string
   change?: string
   item?: string
+  /** The comment thread an agent is answering. */
+  thread?: string
   label: string
   state: 'running' | 'done' | 'failed' | 'stopped'
   detail?: string
@@ -27,7 +29,7 @@ export class Jobs {
     this.changed = changed
   }
 
-  start(kind: JobKind, label: string, scope: { board?: string; change?: string; item?: string }, work: (job: { signal: AbortSignal; update: (detail: string) => void }) => Promise<unknown>): Job {
+  start(kind: JobKind, label: string, scope: { board?: string; change?: string; item?: string; thread?: string }, work: (job: { signal: AbortSignal; update: (detail: string) => void }) => Promise<unknown>): Job {
     const abort = new AbortController()
     const job = { id: uid('j'), kind, label, state: 'running' as const, startedAt: Date.now(), abort, ...scope }
     this.jobs.set(job.id, job)
