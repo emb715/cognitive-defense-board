@@ -216,6 +216,7 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
           <li>Turn a plan into a board laid out as a route, columns or a map.</li>
           <li>Hand a note to Claude, ask about a selection, or get grouping suggestions with reasons.</li>
           <li>Run the route: agents work each stop in order, then write a final brief.</li>
+          <li>Comment on any card, arrow or section; mention <code>@claude</code> for an answer or a suggested change.</li>
           <li>Export to Markdown, CSV or HTML.</li>
         </ul>
       </div>
@@ -228,15 +229,23 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
     <h2>What you see on the board</h2>
     <p>Each picture is drawn from the board's own cards, so it follows your edits. Click a box, tile, step or column to go to its card or its code.</p>
     <div class="vis">
+      <div><b>System context</b><span>Where the change sits: its system, neighbours and outside actors, with the parts it touched highlighted.</span></div>
       <div><b>How it works</b><span>The parts and numbered data flows as one diagram.</span></div>
       <div><b>Sequence diagrams</b><span>Lifelines for each key scenario; a step opens the exact line of code it describes.</span></div>
+      <div><b>Lifecycles</b><span>State diagrams for anything the change moves through states, with what triggers each move.</span></div>
+      <div><b>Options matrix</b><span>Each decision's options against the criteria they were weighed on, the winner outlined, agent-only choices flagged.</span></div>
       <div><b>Decision log</b><span>What you, a reviewer or the plan asked for, and which decisions the agent made on its own.</span></div>
-      <div><b>Change heat map</b><span>Areas sized by lines changed, coloured by how well you defended them.</span></div>
+      <div><b>Data model</b><span>The data structures as boxes with their fields, joined by relations and cardinality.</span></div>
+      <div><b>Threat model</b><span>Trust zones, the outside actors, and every untrusted input crossing in, labelled with its check; gaps in red.</span></div>
+      <div><b>Change heat map</b><span>Areas sized by lines changed; coloured by how well you defended them when readiness is on.</span></div>
       <div><b>Change map</b><span>"Uses" arrows for real imports between areas, cited at the import line.</span></div>
       <div><b>Before and after</b><span>The most-changed files as real diffs, side by side.</span></div>
       <div><b>What depends on it</b><span>Code outside the change that uses it, joined to the parts it reaches.</span></div>
+      <div><b>Risk matrix</b><span>Risks placed by likelihood and impact, loose ends and follow-ups marked apart.</span></div>
       <div><b>Timeline strip</b><span>Sessions, commits, PRs, reviews and failed checks, day by day.</span></div>
-      <div><b>Boundaries, data, failures</b><span>Who can reach what, the shapes the change relies on, how it breaks.</span></div>
+      <div><b>Glossary</b><span>Domain terms underlined on the board; hover one for what it means.</span></div>
+    </div>
+    <p class="note" style="margin-top:18px">Reading a big board: the <b>Summary</b> tab gives the change in short with a link to every section; <b>Tour</b> steps through the sections in order; <b>filters</b> dim everything outside an area or kind; long cards fold to a line and open in place; hovering any source shows the code line, commit or comment behind it.</p>
     </div>
   </div>
 </section>
@@ -258,12 +267,13 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
 <section class="band" id="tutorial">
   <div class="wrap">
     <h2>Mini tutorial</h2>
-    <p>Four ways in. They share the same boards and data, so you can start in one and finish in another.</p>
+    <p>Five ways in. They share the same boards and data, so you can start in one and finish in another.</p>
     <div class="ways" role="tablist" aria-label="Ways to use it">
       <button role="tab" id="t-web" aria-controls="w-web" aria-selected="true">In the browser</button>
       <button role="tab" id="t-code" aria-controls="w-code" aria-selected="false">From Claude Code</button>
       <button role="tab" id="t-desk" aria-controls="w-desk" aria-selected="false">From Claude Desktop</button>
       <button role="tab" id="t-plan" aria-controls="w-plan" aria-selected="false">Plan a piece of work</button>
+      <button role="tab" id="t-talk" aria-controls="w-talk" aria-selected="false">Comment and ask</button>
     </div>
 
     <div class="way on" id="w-web" role="tabpanel" aria-labelledby="t-web">
@@ -274,7 +284,7 @@ footer{border-top:3px solid var(--ink);font-size:14px;color:var(--ink2)}
           <li><b>Changes → Explain a piece of work.</b> Name it and pick what it covers: the repo plus PRs, a branch, a commit range, dates or Claude Code sessions. Paste a chat transcript if the work happened elsewhere.</li>
           <li><b>Collect evidence.</b> The timeline fills with commits, PRs, reviews, checks and messages, each with its source.</li>
           <li><b>Explain what happened.</b> One model call writes the board. Read it top to bottom: the diagram, the walk-throughs, the decisions.</li>
-          <li><b>Read the Summary tab</b>: the change in short, its size, and a link to each section. Turn <b>Readiness</b> on there when you want a score.</li>
+          <li><b>Read the Summary tab</b>: the change in short, its size, and a link to each section. Press <b>Tour</b> to walk the board in order, or filter it to one area. Turn <b>Readiness</b> on there when you want a score.</li>
           <li><b>Test yourself</b> (top bar or Panel → Readiness). The board's answers hide. Answer each question as you would at a whiteboard; "I don't know" is fine. Stop any time with Esc: your answers count, and the rest waits for Continue.</li>
           <li><b>Open the brief</b> to see what you missed, re-read the evidence it points to, and drill again.</li>
         </ol>
@@ -318,6 +328,23 @@ npm run serve</code></pre><button class="copy" type="button">Copy</button></div>
         <div class="code"><pre><code>npm run mcpb</code></pre><button class="copy" type="button">Copy</button></div>
         <p class="say">"Read my board 'Global quests' and propose grouping the risk cards by area."</p>
         <p class="note">Proposals land in the board's Suggestions panel; nothing changes until you accept.</p>
+      </div>
+    </div>
+
+    <div class="way" id="w-talk" role="tabpanel" aria-labelledby="t-talk">
+      <div>
+        <h3>Discuss the board, with Claude in the thread</h3>
+        <ol class="steps">
+          <li>Click the comment badge on a card, arrow or section (or open Panel → Comments) and write.</li>
+          <li>Mention <code>@claude</code> to have it read the card, its evidence and the thread, and answer there.</li>
+          <li>If it thinks the board should change, its change lands in <b>Suggestions</b>, linked to the thread; nothing changes until you accept.</li>
+          <li>Resolve the thread when it's settled. A chat in Claude Code or Claude Desktop can pick open threads up too, and reply.</li>
+        </ol>
+      </div>
+      <div>
+        <p class="say">"@claude this says we chose local time because v0 does. Is there a reason in the PR discussion?"</p>
+        <p class="say">In a chat: "Go through the open comments on the Global quests board and answer them."</p>
+        <p class="note">Claude is only called when a comment mentions it.</p>
       </div>
     </div>
 
