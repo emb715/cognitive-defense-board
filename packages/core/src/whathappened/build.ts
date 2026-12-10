@@ -87,7 +87,8 @@ const textHeight = (text: string, width: number) => (text ? text.split('\n').red
 function diagramSize(d: { width: number; height: number }, text = '', cites = 0): { w: number; h: number } {
   const w = Math.min(1600, Math.max(CARD_W, d.width + CHROME.pad))
   const scale = Math.min(1, (w - CHROME.pad) / d.width)
-  return { w, h: Math.round(CHROME.head + d.height * scale + textHeight(text, w) + citesHeight(cites, w)) }
+  // A little slack: the text and source-row estimates can run a line short when they wrap.
+  return { w, h: Math.round(CHROME.head + d.height * scale + textHeight(text, w) + citesHeight(cites, w) + 24) }
 }
 
 /** The heat-map card at a given width: the tiles keep the drawing's 10:3 shape, the legend under them. */
