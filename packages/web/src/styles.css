@@ -22,6 +22,8 @@
  *                  .risk-grid for risks by likelihood and impact, .states for a lifecycle, .data-model for entities
  *                  and relations, .threat for trusted zones and the inputs crossing them, .c4 for the system
  *                  context), .diff-view and .split (a before/after card),
+ *                  .diagram-hint (a diagram card's text that can't be drawn, and the format to follow),
+ *                  .diagram-format (a diagram card's Format link, opening the format and an example),
  *                  .term (a glossary term in card text, its meaning on hover), .glossary-list (the glossary card),
  *                  .tour-bar (the guided tour's place and controls; the board dims around the stop),
  *                  .filter-bar (narrow the board to an area or kind; the rest dims), .card-short and
@@ -240,6 +242,8 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 .menu-item:hover, .menu-item[aria-current='true'] { background: var(--surface-2); }
 .menu-item small { color: var(--ink-3); }
 .menu-divider { height: 1px; background: var(--line); margin: var(--s-1) 0; }
+/* A menu opened from the floating canvas toolbar sits just above it. */
+.menu[data-anchor='toolbar'] { left: 50%; bottom: calc(var(--s-4) + 56px); transform: translateX(-50%); }
 
 /* A sticky note. Actions are notes with a checkbox and an owner line. */
 .note {
@@ -274,6 +278,19 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 .card-figure > svg { width: 100%; height: auto; flex: none; }
 .figure-text { margin: 0; white-space: pre-wrap; }
 .figure-text:empty { display: none; }
+.diagram-hint { margin: var(--s-2) 0 0; font-size: var(--text-xs); color: var(--warn); white-space: normal; }
+.card-figure > .diagram-hint { margin: 0; }
+.diagram-hint code, .diagram-format code { font-size: var(--text-xs); background: var(--surface-2); border-radius: var(--r-sm); padding: 0 var(--s-1); }
+.diagram-format { position: relative; font-size: var(--text-xs); color: var(--ink-3); }
+.diagram-format summary { cursor: pointer; list-style: none; }
+.diagram-format summary::-webkit-details-marker { display: none; }
+.diagram-format summary:hover, .diagram-format[open] summary { color: var(--accent); }
+.diagram-format-panel {
+  position: absolute; z-index: 2; right: 0; top: calc(100% + var(--s-2)); width: 300px;
+  padding: var(--s-2) var(--s-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-2);
+}
+.diagram-format p { margin: 0 0 var(--s-2); color: var(--ink-2); white-space: normal; }
+.diagram-format pre { margin: 0; padding: var(--s-2); background: var(--surface-2); border-radius: var(--r-sm); color: var(--ink-2); white-space: pre-wrap; font-size: var(--text-xs); }
 .diagram .part rect, .sequence .actor rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
 .diagram .part-name { font-size: 14px; font-weight: 600; fill: var(--ink); }
 .diagram .part-does { font-size: 12px; fill: var(--ink-2); }
