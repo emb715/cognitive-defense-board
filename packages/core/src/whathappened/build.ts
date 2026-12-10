@@ -7,14 +7,13 @@ import type { BoardStore } from '../store.ts'
 import type { Board, CardRole, ItemData, NoteColor } from '../types.ts'
 import { diffCardBody, diffsOf } from '../defense/diffs.ts'
 import { areaOf, changeMap, connectionLabel, episodes, withImports, type ChangeMap, type Episode } from './analyze.ts'
-import { normalizeFindings, synthesizeInPasses, type Findings } from './findings.ts'
+import { normalizeFindings, synthesizeInPasses, type DataStructure, type Findings, type Lifecycle } from './findings.ts'
 import { buildPack, type EvidencePack } from './pack.ts'
 import { dependentsOf, type ImpactCard } from './dependents.ts'
-import { anchorSequences } from './anchors.ts'
+import { anchorLifecycles, anchorSequences } from './anchors.ts'
 import { dataHome } from '../db.ts'
 import {
-  HEAT_SHAPE, HEAT_TITLE, IMPACT_TITLE, OPTIONS_TITLE, RISK_TITLE, TIMELINE_TITLE, episodeStats, impactStats, layoutFlow, layoutImpact, layoutOptions, layoutRiskMatrix, layoutSequence, layoutTimeline, optionsLines, riskLines,
-  type OptionsMatrix
+  DATA_MODEL_TITLE, episodeStats, HEAT_SHAPE, HEAT_TITLE, IMPACT_TITLE, impactStats, layoutEntities, layoutFlow, layoutImpact, layoutOptions, layoutRiskMatrix, layoutSequence, layoutStates, layoutTimeline, OPTIONS_TITLE, optionsLines, RISK_TITLE, riskLines, TIMELINE_TITLE, transitionLine, type OptionsMatrix
 } from '../diagrams.ts'
 
 type Placed = ItemData & { id: string }
@@ -120,6 +119,27 @@ export function decisionMatrix(d: Findings['decisions'][number]): OptionsMatrix 
   }
 }
 
+const orNot = (text: string) => text || 'not recorded'
+
+const DATA_MODEL_LEGEND = 'Each box is a data structure with its fields; lines are relations, with how many on each end. Click a box to go to its card.'
+
+/** A lifecycle card's body: its states, where it starts and ends, then one line per transition (read back by `parseLifecycle`). */
+export function lifecycleBody(l: Lifecycle): string {
+  return [`States: ${l.states.join(', ')}`, l.initial ? `Starts in: ${l.initial}` : '', l.finals.length ? `Ends in: ${l.finals.join(', ')}` : '', ...l.transitions.map(transitionLine)].filter(Boolean).join('\n')
+}
+
+/** A data structure card's body: the four answers, then its fields and relations (read back by `parseDataModel`). */
+export function dataBody(d: DataStructure): string {
+  return [
+    `Shape: ${d.shape}`,
+    `Read and written: ${orNot(d.readWrite)}`,
+    `As load grows: ${orNot(d.cost)}`,
+    `Why: ${orNot(d.why)}`,
+    ...(d.fields?.length ? ['Fields:', ...d.fields.map(f => `- ${f.name}: ${f.type}${f.note ? ` · ${f.note}` : ''}`)] : []),
+    ...(d.relations?.length ? ['Relations:', ...d.relations.map(r => `- ${r.cardinality}${r.cardinality ? ' ' : ''}→ ${r.to}${r.label ? ` · ${r.label}` : ''}`)] : [])
+  ].join('\n')
+}
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 function areaCards(map: ChangeMap, findings: Findings): Card[] {
@@ -149,11 +169,10 @@ const OWNER_LABEL = {
   agent: 'Red flag: the agent picked it. No person gave the reason; make it yours or revisit it.',
   unclear: 'Whose reason: not recorded'
 } as const
-const orNot = (text: string) => text || 'not recorded'
 
 /** The section titles a build owns, so "Explain again" can replace them and nothing else. */
 export const SECTION_TITLES = [
-  'Summary', 'How it works', 'Sequences', 'What was asked for', 'Change map', 'Before and after', 'System impact', 'Decisions', 'Data structures', 'Trust boundaries',
+  'Summary', 'How it works', 'Sequences', 'Lifecycles', 'What was asked for', 'Change map', 'Before and after', 'System impact', 'Decisions', 'Data structures', 'Trust boundaries',
   'Failure modes', 'Invariants and contracts', 'Risks, loose ends and follow-ups', 'Plan vs. actual', 'Timeline', 'Study cards'
 ]
 
@@ -216,6 +235,15 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
       size: diagramSize(layoutSequence(seq.steps.map((st, i) => ({ n: i + 1, from: st.from, to: st.to, label: st.label }))), seq.trigger ? `Starts when: ${seq.trigger}` : '', new Set([...seq.steps.flatMap(st => st.evidence), ...seq.evidence]).size)
     }))
     below(place(section('Sequences', 'blue', cards, 2, 0, y)))
+  }
+
+  // Lifecycles: each as a state diagram, its transitions as lines the board reads back.
+  if (findings.lifecycles.length) {
+    const cards: Card[] = findings.lifecycles.map(l => {
+      const evidence = [...new Set([...l.evidence, ...l.transitions.flatMap(t => t.evidence)])]
+      return { title: l.name, body: lifecycleBody(l), role: 'lifecycle', area: l.area, evidence, size: diagramSize(layoutStates(l), '', evidence.length) }
+    })
+    below(place(section('Lifecycles', 'blue', cards, 2, 0, y)))
   }
 
   if (map.areas.length) {
@@ -304,8 +332,15 @@ export function layoutWhatHappened(changeName: string, map: ChangeMap, timeline:
     below(place(section('Decisions', 'purple', cards, 3, 0, y)))
   }
 
+  // Data structures, led by a data model when any of them shows fields or relations (drawn from the cards it leads).
+  const data: Card[] = findings.dataStructures.map(d => ({ title: d.name, body: dataBody(d), role: 'data' as const, area: d.area, evidence: [...new Set([...d.evidence, ...(d.relations ?? []).flatMap(r => r.evidence)])] }))
+  if (findings.dataStructures.some(d => d.fields?.length || d.relations?.length)) {
+    const evidence = [...new Set(data.flatMap(c => c.evidence.slice(0, 3)))].slice(0, 12)
+    const model = layoutEntities(findings.dataStructures.map(d => ({ id: d.name, name: d.name, fields: d.fields ?? [], relations: d.relations ?? [], note: d.shape })))
+    data.unshift({ title: DATA_MODEL_TITLE, body: DATA_MODEL_LEGEND, role: 'data', evidence, size: diagramSize(model, DATA_MODEL_LEGEND, evidence.length) })
+  }
   pair(
-    ['Data structures', 'green', findings.dataStructures.map(d => ({ title: d.name, body: [`Shape: ${d.shape}`, `Read and written: ${orNot(d.readWrite)}`, `As load grows: ${orNot(d.cost)}`, `Why: ${orNot(d.why)}`].join('\n'), role: 'data' as const, area: d.area, evidence: d.evidence }))],
+    ['Data structures', 'green', data],
     ['Trust boundaries', 'pink', findings.boundaries.map(b => ({ title: `If ${b.actor} is hostile`, body: [`Can reach: ${orNot(b.canReach)}`, `Stopped by: ${orNot(b.check)}`, b.gap ? `Gap: ${b.gap}` : ''].filter(Boolean).join('\n'), role: 'boundary' as const, area: b.area, evidence: b.evidence }))]
   )
 
@@ -372,7 +407,7 @@ export function packFor(evidence: EvidenceStore, changeId: string): { pack: Evid
   return { pack: buildPack(records), areas: map.areas.map(a => a.name), map, records }
 }
 
-const BUILT_ROLES = new Set(['diff', 'summary', 'overview', 'sequence', 'requirement', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study'])
+const BUILT_ROLES = new Set(['diff', 'summary', 'overview', 'sequence', 'lifecycle', 'requirement', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study'])
 
 /** Items a previous build placed: its sections, finding cards, their arrows, and the title. The person's own items stay. */
 export function builtItems(board: Board): string[] {
@@ -407,6 +442,7 @@ export async function buildWhatHappened(
   else if (deps.runner) findings = await synthesizeInPasses(deps.runner, records, areas, change.name, { dependents: dependents?.prompt || undefined, signal: options.signal, onProgress: options.onProgress })
   else throw new Error('No findings and no model to write them.')
   findings.sequences = await anchorSequences(deps.evidence, change, records, findings.sequences, deps.home ?? dataHome()).catch(() => findings.sequences)
+  findings.lifecycles = await anchorLifecycles(deps.evidence, change, records, findings.lifecycles, deps.home ?? dataHome()).catch(() => findings.lifecycles)
   const items = layoutWhatHappened(change.name, map, episodes(records), findings, dependents?.cards ?? [], records)
 
   let board: Board

@@ -314,7 +314,7 @@ export function createMcpServer(source: BoardStore | Services = createServices()
     'whathappened_write',
     {
       title: 'Write the "What happened" board',
-      description: 'Build the "What happened" board for a change from findings you wrote after reading whathappened_evidence. It follows the whiteboard test: how it works (parts and flows), why X and not Y (decisions, options, whose reason), what if an actor is hostile (trust boundaries), what data structure and why, where it fails (failure modes, invariants); plus system impact, risks and plan vs. actual. Every item cites handles (E12) from that pack; an item citing none is shown as inferred. Rebuilding replaces the previous build on the same board.',
+      description: 'Build the "What happened" board for a change from findings you wrote after reading whathappened_evidence. It follows the whiteboard test: how it works (parts and flows, walk-throughs, lifecycles as state diagrams), why X and not Y (decisions, options, whose reason), what if an actor is hostile (trust boundaries), what data structure and why (with fields and relations, drawn as a data model), where it fails (failure modes, invariants); plus system impact, risks and plan vs. actual. Every item cites handles (E12) from that pack; an item citing none is shown as inferred. Rebuilding replaces the previous build on the same board.',
       inputSchema: {
         change: z.string(),
         findings: z.object({
@@ -351,7 +351,36 @@ export function createMcpServer(source: BoardStore | Services = createServices()
                   .describe('The decided option (chosen: true) and each alternative, rated on the criteria; drawn as a matrix.'),
                 evidence: z.array(z.string()) }))
             .optional(),
-          data_structures: z.array(z.object({ name: z.string(), shape: z.string(), read_write: z.string(), cost: z.string(), why: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
+          states: z
+            .array(
+              z.object({
+                name: z.string(),
+                states: z.array(z.string()),
+                initial: z.string().optional(),
+                final: z.array(z.string()).optional(),
+                transitions: z.array(z.object({ from: z.string(), to: z.string(), trigger: z.string(), guard: z.string().optional(), path: z.string().optional(), symbol: z.string().optional(), line: z.number().int().optional(), evidence: z.array(z.string()) })),
+                area: z.string().optional(),
+                evidence: z.array(z.string()).optional()
+              })
+            )
+            .optional()
+            .describe('0-2 lifecycles the change introduces or relies on, drawn as state diagrams; each transition names its trigger, guard, file and function. Leave out when there is none.'),
+          data_structures: z
+            .array(
+              z.object({
+                name: z.string(),
+                shape: z.string(),
+                read_write: z.string(),
+                cost: z.string(),
+                why: z.string(),
+                area: z.string().optional(),
+                fields: z.array(z.object({ name: z.string(), type: z.string(), note: z.string().optional() })).optional(),
+                relations: z.array(z.object({ to: z.string(), cardinality: z.string(), label: z.string().optional(), evidence: z.array(z.string()) })).optional(),
+                evidence: z.array(z.string())
+              })
+            )
+            .optional()
+            .describe('Fields (name, type, note: key/unique/nullable) and relations to other structures by name (cardinality 1–1, 1–n, n–n) draw the data model.'),
           boundaries: z.array(z.object({ actor: z.string(), can_reach: z.string(), check: z.string(), gap: z.string().optional(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
           failures: z.array(z.object({ mode: z.string(), user_sees: z.string(), signal: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),
           invariants: z.array(z.object({ title: z.string(), relies_on: z.string(), breaks_if: z.string(), area: z.string().optional(), evidence: z.array(z.string()) })).optional(),

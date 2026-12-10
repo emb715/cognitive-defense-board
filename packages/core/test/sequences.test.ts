@@ -103,6 +103,30 @@ describe('sequences and the decision log', () => {
     assert.ok(lead.kind === 'card' && parts.every(p => p.kind === 'card' && p.y >= lead.y + lead.h), 'the parts sit under the diagram, not beside it')
   })
 
+  test('a lifecycle transition is anchored to the line that makes the move, like a step', async () => {
+    const { store, evidence, defense, change, findings, sha } = setup()
+    const lifecycle = {
+      name: 'A hand-in',
+      states: ['open', 'checked', 'done'],
+      initial: 'open',
+      final: ['done'],
+      transitions: [
+        { from: 'open', to: 'checked', trigger: 'finish_quest', path: 'server/host/quests.rs', symbol: 'finish_quest', evidence: [] },
+        { from: 'checked', to: 'done', trigger: 'rules agree', path: 'server/host/nowhere.rs', symbol: 'nowhere_at_all', evidence: [] }
+      ]
+    }
+    const { board } = await buildWhatHappened({ boards: store, evidence, home: mkdtempSync(join(tmpdir(), 'cdb-home-')) }, change.id, { findings: { ...findings, states: [lifecycle] } })
+    const card = board.items.find(i => i.kind === 'card' && i.role === 'lifecycle')!
+    assert.ok(card.kind === 'card')
+    assert.match(card.body, /^open → checked: finish_quest \(server\/host\/quests\.rs:2\)$/m)
+    assert.match(card.body, /^checked → done: rules agree \(server\/host\/nowhere\.rs, line not found\)$/m)
+    const id = `code:${sha.slice(0, 12)}:server/host/quests.rs:2`
+    assert.ok(card.evidence?.includes(id), 'the card cites the real line')
+    const key = answerKey(evidence, defense, evidence.change(change.id), board)
+    assert.equal(key.lifecycles[0]!.transitions[0]!.code?.id, id)
+    assert.match(toBriefHtml(key), /pub fn finish_quest/)
+  })
+
   test('requirement ids are renumbered and decisions keep only the ones that exist', () => {
     const { findings } = setup()
     const pack = buildPack([{ id: 'u1', source: 'claude-code', kind: 'session_message', at: 1, ref: { kind: 'session', source: 'claude-code', sessionId: 's', at: '' }, title: 'x', text: 'x', meta: { role: 'user' } }])

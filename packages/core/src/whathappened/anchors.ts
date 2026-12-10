@@ -3,7 +3,7 @@ import { join, normalize, sep } from 'node:path'
 import { snapshotAt, topFolders } from '../agents/snapshot.ts'
 import type { Change, EvidenceStore } from '../evidence/store.ts'
 import type { EvidenceRecord } from '../evidence/types.ts'
-import type { Sequence } from './findings.ts'
+import type { Lifecycle, Sequence } from './findings.ts'
 
 /**
  * Anchor each sequence step to the line of code that does it, in the code as it was at the
@@ -13,12 +13,26 @@ import type { Sequence } from './findings.ts'
  * can never cite code that isn't there. A step that can't be found stays unanchored.
  */
 export async function anchorSequences(evidence: EvidenceStore, change: Change, records: EvidenceRecord[], sequences: Sequence[], home: string): Promise<Sequence[]> {
+  const groups = await anchorGroups(evidence, change, records, sequences.map(seq => ({ title: seq.title, kind: 'sequence', steps: seq.steps })), home)
+  return groups ? sequences.map((seq, i) => ({ ...seq, steps: groups[i]! })) : sequences
+}
+
+/** The same for a lifecycle's transitions: each move found at the line that makes it (its trigger stands in for a step's label). */
+export async function anchorLifecycles(evidence: EvidenceStore, change: Change, records: EvidenceRecord[], lifecycles: Lifecycle[], home: string): Promise<Lifecycle[]> {
+  const groups = await anchorGroups(evidence, change, records, lifecycles.map(l => ({ title: l.name, kind: 'lifecycle', steps: l.transitions.map(t => ({ ...t, label: t.trigger })) })), home)
+  return groups ? lifecycles.map((l, i) => ({ ...l, transitions: groups[i]!.map(({ label: _label, ...t }) => t) })) : lifecycles
+}
+
+type Anchorable = { path?: string; symbol?: string; line?: number; label: string; evidence: string[]; inferred: boolean; anchored?: boolean }
+
+/** Anchor every step of every group in one snapshot; null when there is nothing to read the code from. */
+async function anchorGroups<T extends Anchorable>(evidence: EvidenceStore, change: Change, records: EvidenceRecord[], groups: Array<{ title: string; kind: 'sequence' | 'lifecycle'; steps: T[] }>, home: string): Promise<T[][] | null> {
   const repo = change.scope.repo
   const last = records.filter(r => r.kind === 'commit').sort((a, b) => b.at - a.at)[0]
   const sha = last ? String(last.meta.sha ?? '') : ''
-  if (!repo || !sha || sequences.length === 0) return sequences
+  if (!repo || !sha || groups.length === 0) return null
   const snap = await snapshotAt(repo, sha, await topFolders(repo, sha), home)
-  if (!snap) return sequences
+  if (!snap) return null
   const root = realpathSync(snap.path)
   const files = new Map<string, string[] | null>()
   const lines = (path: string) => {
@@ -42,9 +56,8 @@ export async function anchorSequences(evidence: EvidenceStore, change: Change, r
     })
     return hits.length === 1 ? hits[0] : undefined
   }
-  const anchored = sequences.map(seq => ({
-    ...seq,
-    steps: seq.steps.map(step => {
+  const anchored = groups.map(seq =>
+    seq.steps.map((step): T => {
       if (!step.path && !step.symbol) return { ...step, anchored: false }
       let path = step.path
       let text = path ? lines(path) : null
@@ -77,12 +90,12 @@ export async function anchorSequences(evidence: EvidenceStore, change: Change, r
           ref: { kind: 'commit', repo, sha, path: step.path, line: at },
           title: `${step.path}:${at}`,
           text: text[at - 1]!.trim().slice(0, 240),
-          meta: { symbol: step.symbol, sequence: seq.title, step: step.label }
+          meta: { symbol: step.symbol, [seq.kind]: seq.title, step: step.label }
         })
       }
       return { ...step, line: at, anchored: true, evidence: [id, ...step.evidence.filter(e => e !== id)], inferred: false }
     })
-  }))
+  )
   if (out.length) evidence.addRecords(change.id, out)
   return anchored
 }

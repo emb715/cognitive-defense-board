@@ -1,6 +1,6 @@
-import { layoutFlow, layoutRiskMatrix, layoutSequence, parseOptions, riskLevels, type OptionsMatrix, type RiskKind } from '../diagrams.ts'
+import { cardinalityEnds, layoutEntities, layoutFlow, layoutRiskMatrix, layoutSequence, layoutStates, parseOptions, riskLevels, type EntityInput, type OptionsMatrix, type RiskKind } from '../diagrams.ts'
 import type { DiffRow } from './diffs.ts'
-import type { AnswerItem, AnswerKey, AnswerSection, Cited, Diagram, SequenceView } from './answers.ts'
+import type { AnswerItem, AnswerKey, AnswerSection, Cited, Diagram, LifecycleView, SequenceView } from './answers.ts'
 
 /**
  * The defense brief: one page to read before a review. Where you stand on the whiteboard test,
@@ -103,6 +103,56 @@ function sequences(key: AnswerKey): string {
     .join('')
 }
 
+/** A lifecycle as a state diagram: rounded states, the initial dot, final states double-bordered, labelled transitions. */
+export function stateSvg(l: LifecycleView): string {
+  const g = layoutStates(l)
+  const { w: W, h: H } = g.box
+  const marker = '<defs><marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrowhead"/></marker></defs>'
+  const start = g.start ? `<circle class="state-start" cx="${g.start.x}" cy="${g.start.y}" r="7"/><path class="transition" d="${g.start.path}" marker-end="url(#state-arrow)"/>` : ''
+  const states = g.nodes
+    .map(n => `<g class="state${n.final ? ' final' : ''}"><title>${esc(n.name)}${n.initial ? ' (starts here)' : ''}${n.final ? ' (ends here)' : ''}</title><rect x="${n.x}" y="${n.y}" width="${W}" height="${H}" rx="${H / 2}"/>${n.final ? `<rect class="inner" x="${n.x + 4}" y="${n.y + 4}" width="${W - 8}" height="${H - 8}" rx="${H / 2 - 4}"/>` : ''}<text x="${n.x + W / 2}" y="${n.y + H / 2 + 4}" text-anchor="middle">${esc(n.label)}</text></g>`)
+    .join('')
+  const edges = g.edges.map(e => `<path class="transition" d="${e.d}" marker-end="url(#state-arrow)"/>`).join('')
+  const labels = g.edges
+    .map((e, i) => {
+      const code = l.transitions[i]?.code
+      const text = `<text class="transition-label" x="${e.label.x}" y="${e.label.y}" text-anchor="middle">${esc(e.text)}<title>${esc(`${e.from} → ${e.to}: ${e.trigger}${e.guard ? ` [if ${e.guard}]` : ''}`)}</title></text>`
+      return code?.href?.startsWith('https://') ? `<a href="${esc(code.href)}">${text}</a>` : text
+    })
+    .join('')
+  return `<svg class="states" viewBox="0 0 ${g.width} ${g.height}" role="img" aria-label="${esc(l.title)}: ${l.states.length} states and ${l.transitions.length} transitions">${marker}${start}${edges}${states}${labels}</svg>`
+}
+
+function lifecycles(key: AnswerKey): string {
+  return key.lifecycles
+    .map(l => `<div class="walk"><h3>${esc(l.title)}</h3>${l.initial || l.finals.length ? `<p class="muted">${l.initial ? `Starts in ${esc(l.initial)}` : ''}${l.initial && l.finals.length ? '; ' : ''}${l.finals.length ? `ends in ${esc(l.finals.join(', '))}` : ''}</p>` : ''}${stateSvg(l)}
+<ol class="steps">${l.transitions
+      .map(
+        t => `<li><strong>${esc(t.from)}</strong> → <strong>${esc(t.to)}</strong>: ${esc(t.trigger)}${t.guard ? ` <span class="muted">if ${esc(t.guard)}</span>` : ''}${
+          t.code ? ` <a class="cite" href="${esc(t.code.href ?? '#')}" rel="noreferrer noopener">${esc(t.code.label)}</a><code class="line">${esc(t.code.quote ?? t.code.title)}</code>` : t.path ? ` <span class="cite inferred" title="The line was not found in the code at the change's last commit">${esc(t.path)}: line not found</span>` : ''
+        }</li>`
+      )
+      .join('')}</ol>${cites(l.evidence, l.evidence.length === 0 && !l.transitions.some(t => t.code))}${l.question || l.latest ? yours({ title: l.title, fields: {}, body: '', evidence: [], inferred: false, prompt: l.question, latest: l.latest }) : ''}</div>`)
+    .join('')
+}
+
+/** The data model: each structure a box listing its fields, relations as lines with how many on each end. */
+export function dataModelSvg(entities: EntityInput[]): string {
+  const g = layoutEntities(entities)
+  const boxes = g.entities
+    .map(e => {
+      const rows = e.rows.length
+        ? e.rows.map((f, i) => `<text class="field" x="${e.x + 12}" y="${e.y + 50 + i * 20}">${esc(f.name)}<tspan class="field-type"> ${esc(f.type)}</tspan>${f.note ? `<tspan class="field-note"> ${esc(f.note)}</tspan>` : ''}</text>`).join('') + (e.more ? `<text class="field-note" x="${e.x + 12}" y="${e.y + 50 + e.rows.length * 20}">… ${e.more} more</text>` : '')
+        : e.note ? `<text class="field-note" x="${e.x + 12}" y="${e.y + 50}">${esc(e.note)}</text>` : ''
+      return `<g class="entity"><title>${esc(entities.find(x => x.id === e.id)?.name ?? e.name)}</title><rect x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" rx="8"/><line x1="${e.x}" y1="${e.y + 32}" x2="${e.x + e.w}" y2="${e.y + 32}"/><text class="entity-name" x="${e.x + 12}" y="${e.y + 21}">${esc(e.name)}</text>${rows}</g>`
+    })
+    .join('')
+  const lines = g.edges
+    .map(r => `<path class="relation" d="${r.path}"/>${r.ends.map(x => `<text class="cardinality" x="${x.x}" y="${x.y}" text-anchor="${x.anchor}">${esc(x.text)}</text>`).join('')}${r.label ? `<text class="relation-label" x="${r.label.x}" y="${r.label.y}" text-anchor="middle">${esc(r.label.text)}</text>` : ''}`)
+    .join('')
+  return `<svg class="data-model" viewBox="0 0 ${g.width} ${g.height}" role="img" aria-label="Data model: ${entities.length} structures and ${g.edges.length} relations">${lines}${boxes}</svg>`
+}
+
 function decisionLog(key: AnswerKey): string {
   if (!key.requirements.length) return ''
   return `<h3 class="sub">What was asked for, and what answered it</h3><table class="log"><thead><tr><th></th><th>Asked for</th><th>Decisions that serve it</th></tr></thead><tbody>${key.requirements
@@ -120,7 +170,7 @@ function sectionHead(s: AnswerSection, n: number, tracking = true): string {
 
 function howItWorks(s: AnswerSection, key: AnswerKey): string {
   const d = key.diagram
-  if (!d) return '<p class="muted">The board has no diagram yet. Explain the change again to draw one.</p>'
+  if (!d) return `<p class="muted">The board has no diagram yet. Explain the change again to draw one.</p>${sequences(key)}${lifecycles(key)}`
   return `${diagramSvg(d)}
 <ol class="flows">${d.flows
     .map(f => {
@@ -128,7 +178,7 @@ function howItWorks(s: AnswerSection, key: AnswerKey): string {
       return `<li><strong>${name(f.from)}</strong> → <strong>${name(f.to)}</strong>${f.label ? `: ${esc(f.label)}` : ''}${f.evidence.length ? cites(f.evidence, false) : ''}</li>`
     })
     .join('')}</ol>
-${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${cites(d.evidence, d.evidence.length === 0)}${s.items.map(yours).join('')}${sequences(key)}`
+${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${cites(d.evidence, d.evidence.length === 0)}${s.items.map(yours).join('')}${sequences(key)}${lifecycles(key)}`
 }
 
 function decisions(s: AnswerSection): string {
@@ -241,7 +291,7 @@ function section(s: AnswerSection, n: number, key: AnswerKey): string {
       ['Gap', i => (i.fields.Gap ? `<span class="gap">${esc(i.fields.Gap)}</span>` : '<span class="muted">none found</span>')]
     ])
   else if (s.kind === 'data_structure')
-    body = table(s.items, [
+    body = (key.dataModel ? dataModelSvg(key.dataModel) : '') + table(s.items, [
       ['Holds', i => `<strong>${esc(i.title)}</strong>`],
       ['Shape', f('Shape')],
       ['Read and written', f('Read and written')],
@@ -361,6 +411,7 @@ function shown(key: AnswerKey): AnswerKey {
     ...key,
     five: key.five.map(s => ({ ...s, items: s.items.map(plain) })),
     sequences: key.sequences.map(q => ({ ...q, question: undefined, latest: undefined })),
+    lifecycles: key.lifecycles.map(q => ({ ...q, question: undefined, latest: undefined })),
     impact: key.impact.map(plain),
     risks: key.risks.map(plain),
     plan: key.plan.map(plain),
@@ -464,6 +515,12 @@ export function toBriefMarkdown(input: AnswerKey): string {
         out.push(`**${seq.title}**${seq.trigger ? ` (starts when ${seq.trigger})` : ''}`, '', ...seq.steps.map(st => `${st.n}. ${st.from} → ${st.to}: ${st.label}${st.code ? ` (${link(st.code)})` : ''}`), '')
       }
     }
+    if (s.kind === 'how_it_works') {
+      for (const l of key.lifecycles) {
+        const ends = [l.initial ? `starts in ${l.initial}` : '', l.finals.length ? `ends in ${l.finals.join(', ')}` : ''].filter(Boolean).join('; ')
+        out.push(`**Lifecycle: ${l.title}**${ends ? ` (${ends})` : ''}`, '', ...l.transitions.map(t => `- ${t.from} → ${t.to}: ${t.trigger}${t.guard ? ` (if ${t.guard})` : ''}${t.code ? ` (${link(t.code)})` : ''}`), '')
+      }
+    }
     if (s.kind === 'how_it_works' && key.diagram) {
       const name = (id: string) => key.diagram!.parts.find(p => p.id === id)?.name ?? id
       out.push(...key.diagram.parts.map(p => `- **${p.name}**: ${p.does}`), '', ...key.diagram.flows.map((f, i) => `${i + 1}. ${name(f.from)} → ${name(f.to)}${f.label ? `: ${f.label}` : ''}${cl(f.evidence, false)}`), '', key.diagram.summary, '')
@@ -480,8 +537,13 @@ export function toBriefMarkdown(input: AnswerKey): string {
       for (const i of s.items) {
         const owner = i.owner === 'agent' ? ' **Red flag: the agent picked it.**' : ''
         // The matrix lines read as the table above, not as fields.
-        const fields = Object.entries(i.fields).filter(([k]) => k !== 'Compared on')
-        out.push(`- **${i.title}**${owner}${cl(i.evidence, i.inferred)}`, ...fields.map(([k, v]) => `  - ${k}: ${v}`))
+        out.push(`- **${i.title}**${owner}${cl(i.evidence, i.inferred)}`, ...Object.entries(i.fields).filter(([k, v]) => v && k !== 'Compared on').map(([k, v]) => `  - ${k}: ${v}`))
+        if (s.kind === 'data_structure') {
+          const m = key.dataModel?.find(e => e.name === i.title)
+          if (m?.fields.length) out.push(`  - Fields: ${m.fields.map(f => `${f.name} (${f.type}${f.note ? `, ${f.note}` : ''})`).join('; ')}`)
+          const ends = (c: string) => cardinalityEnds(c)?.join(' to ') ?? c
+          if (m?.relations.length) out.push(`  - Relations: ${m.relations.map(r => `${ends(r.cardinality)} ${key.dataModel!.find(e => e.id === r.to)?.name ?? ''}${r.label ? ` (${r.label})` : ''}`.trim()).join('; ')}`)
+        }
         const said = i.evidence.filter(c => c.quote && c.speaker && c.speaker !== 'unknown').slice(0, 2)
         out.push(...said.map(c => `  - > ${c.speaker === 'you' ? 'You' : c.speaker === 'Claude' ? 'Claude' : 'A reviewer'}: ${c.quote}`))
         const y = your(i)
@@ -563,6 +625,22 @@ section { display: flex; flex-direction: column; gap: 12px; padding: 22px; backg
 .actor rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
 .actor text { font-size: 12px; font-weight: 700; fill: var(--ink); }
 .lifeline { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.states, .data-model { width: 100%; height: auto; max-height: 620px; }
+.state rect { fill: var(--surface-2); stroke: var(--accent); stroke-width: 1.5; }
+.state.final rect.inner { fill: none; stroke-width: 1.2; }
+.state text { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
+.state-start { fill: var(--ink); }
+.transition { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+.transition-label, .relation-label, .cardinality { font-size: 11.5px; fill: var(--ink-2); paint-order: stroke; stroke: var(--paper); stroke-width: 4px; }
+a .transition-label { fill: var(--accent); text-decoration: underline; }
+.cardinality { font-weight: 700; fill: var(--accent); }
+.entity rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.entity line { stroke: var(--line); }
+.entity-name { font-size: 13px; font-weight: 700; fill: var(--ink); }
+.field { font: 12px ui-monospace, monospace; fill: var(--ink); }
+.field-type { fill: var(--ink-2); }
+.field-note { font: italic 11.5px ui-sans-serif, system-ui, sans-serif; fill: var(--ink-3); }
+.relation { fill: none; stroke: var(--ink-3); stroke-width: 1.6; }
 .step { fill: none; stroke: var(--accent); stroke-width: 1.8; }
 .step-label { font-size: 11.5px; fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
 a .step-label { fill: var(--accent); text-decoration: underline; }

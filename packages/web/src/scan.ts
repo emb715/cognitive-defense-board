@@ -101,9 +101,9 @@ export function isLong(body: string): boolean {
   return all.length > SHORT_LINES || all.join('\n').length > SHORT_CHARS
 }
 
-/** Whether this item folds. Cards drawn as diagrams (flows, sequences, maps, graphs, strips, diffs) never do. */
+/** Whether this item folds. Cards drawn as diagrams (flows, sequences, lifecycles, maps, graphs, strips, matrices, diffs) never do. */
 export function foldable(item: Item, drawn: boolean): boolean {
-  return isCard(item) && !drawn && item.role !== 'diff' && item.role !== 'sequence' && isLong(item.body)
+  return isCard(item) && !drawn && item.role !== 'diff' && item.role !== 'sequence' && item.role !== 'lifecycle' && isLong(item.body)
 }
 
 const expandedKey = (boardId: string) => `cdb.expanded.${boardId}`
