@@ -21,6 +21,9 @@ import { Icon } from './icons.tsx'
 import { withoutStandings, bounds, boxOfNode, CLIP_PREFIX, copySelection, groupAt, itemPosition, pasteChanges, shortId, toEdges, toNodes } from './model.ts'
 import { DATA_MODEL_TITLE, HEAT_TITLE, IMPACT_TITLE, OPTIONS_TITLE, RISK_TITLE, TIMELINE_TITLE } from '../../core/src/diagrams.ts'
 import { dataModelFor, flowDiagrams, heatFor, impactFor, optionsFor, risksFor, timelineFor } from './diagrams.tsx'
+import { contextFor, threatFor } from './context-diagrams.tsx'
+import { glossaryOf } from './glossary.tsx'
+import { THREAT_TITLE } from '../../core/src/context-diagrams.ts'
 import { CitePreviewLayer } from './cite-preview.tsx'
 import { edgeTypes } from './edges.tsx'
 import { NodeActionsContext, nodeTypes, type ItemNode, type NodeActions } from './nodes.tsx'
@@ -98,6 +101,9 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
   const matrices = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'decision' && i.title === OPTIONS_TITLE).map(i => [i.id, optionsFor(items, i)])), [items])
   const riskGrids = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'risk' && i.title === RISK_TITLE).map(i => [i.id, risksFor(items, i)])), [items])
   const models = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'data' && i.title === DATA_MODEL_TITLE).map(i => [i.id, dataModelFor(items, i)])), [items])
+  const threats = useMemo(() => new Map(items.filter(i => i.kind === 'card' && i.role === 'boundary' && i.title === THREAT_TITLE).map(i => [i.id, threatFor(items, i)])), [items])
+  const contexts = useMemo(() => new Map(items.flatMap(i => (contextFor(i) ? [[i.id, contextFor(i)!] as const] : []))), [items])
+  const glossary = useMemo(() => glossaryOf(items), [items])
   const [nodes, setNodes] = useState<ItemNode[]>([])
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set())
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -159,7 +165,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
 
   /** Long cards show their first lines until opened; which are open is remembered per board on this device. */
   const [expanded, setExpanded] = useState<Set<string>>(() => loadExpanded(localStorage, view.board.id))
-  const drawn = useMemo(() => new Set([...diagrams.keys(), ...heat.keys(), ...impact.keys(), ...strips.keys(), ...matrices.keys(), ...riskGrids.keys(), ...models.keys()]), [diagrams, heat, impact, strips, matrices, riskGrids, models])
+  const drawn = useMemo(() => new Set([...diagrams.keys(), ...heat.keys(), ...impact.keys(), ...strips.keys(), ...matrices.keys(), ...riskGrids.keys(), ...models.keys(), ...threats.keys(), ...contexts.keys()]), [diagrams, heat, impact, strips, matrices, riskGrids, models, threats, contexts])
   const folds = useMemo(() => new Set(items.filter(i => foldable(i, drawn.has(i.id))).map(i => i.id)), [items, drawn])
   const boardId = view.board.id
   const updateExpanded = useCallback(
@@ -385,6 +391,9 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
       optionsFor: id => matrices.get(id),
       risksFor: id => riskGrids.get(id),
       dataModelFor: id => models.get(id),
+      threatFor: id => threats.get(id),
+      contextFor: id => contexts.get(id),
+      glossary,
       focus: id => void flow.fitView({ nodes: [{ id }], padding: 0.4, maxZoom: 1, duration: 300 }),
       comments,
       openComments: onComments,
@@ -393,7 +402,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
         if (!closedBook) setOffer(area)
       }
     }),
-    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy, diagrams, heat, impact, strips, matrices, riskGrids, models, flow, comments, onComments, toggleFold, closedBook]
+    [apply, editingId, draft, commitDraft, citations, onHand, openCitation, busy, diagrams, heat, impact, strips, matrices, riskGrids, models, threats, contexts, glossary, flow, comments, onComments, toggleFold, closedBook]
   )
 
   // --- creating -------------------------------------------------------------------------------

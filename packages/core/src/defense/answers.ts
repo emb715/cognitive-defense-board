@@ -6,6 +6,8 @@ import type { Board, CardItem, DefenseStatus, Item } from '../types.ts'
 import { allRecords } from '../whathappened/build.ts'
 import { changeMap, episodes, type Episode } from '../whathappened/analyze.ts'
 import { DATA_MODEL_TITLE, IMPACT_TITLE, OPTIONS_TITLE, RISK_TITLE, parseDataModel, parseLifecycle, parseSequence, type EntityInput, type LifecycleInput } from '../diagrams.ts'
+import { THREAT_TITLE, parseContext, threatOf, type ContextInput, type ThreatInput } from '../context-diagrams.ts'
+import { parseGlossary, type Term } from '../glossary.ts'
 import { diffsOf, type FileDiff } from './diffs.ts'
 import { DefenseStore, FIVE, RUBRIC, makeQuestions, type AreaStanding, type Grade, type QuestionKind, type QuestionStanding } from './defense.ts'
 
@@ -41,6 +43,12 @@ export type LifecycleView = Omit<LifecycleInput, 'transitions'> & { title: strin
 export type RequirementView = { id: string; by: string; text: string; evidence: Cited[]; decisions: string[] }
 export type Diagram = { parts: Array<{ id: string; name: string; does: string }>; flows: Array<{ from: string; to: string; label: string; evidence: Cited[] }>; summary: string; evidence: Cited[] }
 
+/** The system context card, read back into its boxes. */
+export type ContextView = ContextInput & { evidence: Cited[] }
+/** The boundary cards as inputs crossing into trusted zones; each input's id is its card's. */
+export type ThreatView = { inputs: ThreatInput[]; evidence: Cited[] }
+export type GlossaryView = { terms: Term[]; evidence: Cited[] }
+
 export type AnswerKey = {
   /** Readiness tracked for this change: without it the brief is a plain explainer, with no grades. */
   tracking: boolean
@@ -49,6 +57,10 @@ export type AnswerKey = {
   readiness: number
   summary: { text: string; evidence: Cited[] }
   diagram: Diagram | null
+  /** Optional: answer keys built before these existed have none. */
+  context?: ContextView | null
+  threat?: ThreatView | null
+  glossary?: GlossaryView | null
   sequences: SequenceView[]
   /** State diagrams, read back from the lifecycle cards. */
   lifecycles: LifecycleView[]
@@ -179,7 +191,8 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
   const standings = defense.questionStandings(change.id, board)
   const five: AnswerSection[] = FIVE.map(kind => {
     const standing = standings.find(s => s.kind === kind)!
-    const own = cards.filter(c => c.role && KIND_OF_ROLE[c.role] === kind && !(c.role === 'data' && c.title === DATA_MODEL_TITLE))
+    // Lead cards (the threat model, the data model) are drawn from the others, not one of them.
+    const own = cards.filter(c => c.role && KIND_OF_ROLE[c.role] === kind && !(c.role === 'data' && c.title === DATA_MODEL_TITLE) && !(c.role === 'boundary' && c.title === THREAT_TITLE))
     // How it works is one answer: the whole diagram.
     const items = kind === 'how_it_works' ? (lead ?? own[0] ? [item((lead ?? own[0])!, 'how_it_works')] : []) : own.map(c => item(c, c.role === 'invariant' ? 'what_breaks' : kind))
     return { ...standing, names: RUBRIC[kind].names, redFlag: RUBRIC[kind].redFlag, items }
@@ -233,6 +246,12 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
   const study = citeAll(studyIds)
   const map = changeMap(records)
   const summary = cards.find(c => c.role === 'summary')
+  const contextCard = cards.find(c => c.role === 'context')
+  const parsedContext = contextCard ? parseContext(contextCard.body) : null
+  const boundaries = cards.filter(c => c.role === 'boundary' && c.title !== THREAT_TITLE)
+  const inputs = boundaries.map(threatOf).filter((t): t is ThreatInput => t !== null)
+  const glossaryCard = cards.find(c => c.role === 'glossary')
+  const terms = glossaryCard ? parseGlossary(glossaryCard.body) : []
   return {
     change: { id: change.id, name: change.name, scope: change.scope, collectedAt: change.collectedAt },
     board: board.id,
@@ -240,6 +259,9 @@ export function answerKey(evidence: EvidenceStore, defense: DefenseStore, change
     readiness: DefenseStore.readiness(defense.standings(change.id, board), standings),
     summary: { text: summary?.body ?? '', evidence: citeAll(summary?.evidence) },
     diagram,
+    context: parsedContext ? { ...parsedContext, evidence: citeAll(contextCard!.evidence) } : null,
+    threat: inputs.length ? { inputs, evidence: citeAll([...new Set(boundaries.flatMap(b => b.evidence ?? []))]) } : null,
+    glossary: terms.length ? { terms, evidence: citeAll(glossaryCard!.evidence) } : null,
     sequences,
     lifecycles,
     dataModel,

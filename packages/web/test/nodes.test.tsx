@@ -11,7 +11,7 @@ const card = (id: string, title: string, body: string, extra: Partial<Item> = {}
 function show(item: Item, over: Partial<NodeActions> = {}) {
   const actions: NodeActions = {
     editingId: null, startEditing: vi.fn(), commit: vi.fn(), stopEditing: vi.fn(), resize: vi.fn(), citations: {}, hand: vi.fn(), openCitation: vi.fn(), busy: new Set(),
-    diagramFor: () => undefined, heatFor: () => undefined, impactFor: () => undefined, timelineFor: () => undefined, optionsFor: () => undefined, risksFor: () => undefined, dataModelFor: () => undefined, toggleFold: vi.fn(), offerArea: vi.fn(), focus: vi.fn(), comments: {}, openComments: vi.fn(),
+    diagramFor: () => undefined, heatFor: () => undefined, impactFor: () => undefined, timelineFor: () => undefined, optionsFor: () => undefined, risksFor: () => undefined, dataModelFor: () => undefined, threatFor: () => undefined, contextFor: () => undefined, glossary: [], toggleFold: vi.fn(), offerArea: vi.fn(), focus: vi.fn(), comments: {}, openComments: vi.fn(),
     ...over
   }
   const props = { id: item.id, data: { item }, selected: false } as unknown as Parameters<typeof CardNode>[0]

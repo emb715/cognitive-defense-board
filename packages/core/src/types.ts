@@ -26,11 +26,11 @@ export type ArrowItem = { kind: 'arrow'; from: string; to: string; label?: strin
  * What a card is for. The "What happened" roles follow the whiteboard test's five questions:
  * how it works (overview, sequence, lifecycle), why X and not Y (decision), what if an actor is hostile (boundary),
  * what data structure and why (data), where it fails (failure, invariant); plus the change map,
- * system impact, risks, plan vs. actual and timeline.
+ * system impact, risks, plan vs. actual, timeline, the system context (context) and the glossary.
  */
 export const CARD_ROLES = [
   'result', 'answer', 'summary', 'overview', 'sequence', 'lifecycle', 'requirement', 'area', 'impact', 'decision', 'data', 'boundary', 'failure', 'invariant',
-  'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study', 'brief', 'diff'
+  'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'study', 'brief', 'diff', 'context', 'glossary'
 ] as const
 export type CardRole = (typeof CARD_ROLES)[number]
 export const DEFENSE_STATUSES = ['defended', 'shaky', 'cant_explain'] as const

@@ -1,4 +1,5 @@
 import { DATA_MODEL_TITLE, HEAT_TITLE, OPTIONS_TITLE, RISK_TITLE } from '../diagrams.ts'
+import { THREAT_TITLE } from '../context-diagrams.ts'
 import type { DatabaseSync } from 'node:sqlite'
 import { cite, githubRepoFrom } from '../evidence/provenance.ts'
 import type { EvidenceStore } from '../evidence/store.ts'
@@ -124,7 +125,7 @@ export function makeQuestions(board: Board, count = 6): Question[] {
       })
     } else if (card.role === 'sequence') {
       all.push({ ...base(card, 'the whole change'), id: `q:${card.id}:data_flow`, kind: 'data_flow', prompt: `Walk me through "${shorten(card.title, 80)}": who calls whom, in order, and with what.` })
-    } else if (card.role === 'boundary') {
+    } else if (card.role === 'boundary' && card.title !== THREAT_TITLE) {
       const actor = card.title.replace(/^If\s+/i, '').replace(/\s+is hostile$/i, '')
       all.push({ ...base(card, area), id: `q:${card.id}:hostile`, kind: 'hostile', prompt: `What if ${actor} is hostile? Where is the trust boundary, what can they reach, and what check stops them?` })
     } else if (card.role === 'lifecycle') {

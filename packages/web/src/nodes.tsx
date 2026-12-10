@@ -4,6 +4,10 @@ import type { CardRole, Item } from '../../core/src/types.ts'
 import type { EntityInput, FlowInput } from '../../core/src/diagrams.ts'
 import type { CitationInfo } from './api.ts'
 import { previewProps } from './cite-preview.tsx'
+import type { ContextInput, ThreatInput } from '../../core/src/context-diagrams.ts'
+import { parseGlossary, type Term } from '../../core/src/glossary.ts'
+import { ContextDiagram, ThreatModel } from './context-diagrams.tsx'
+import { Glossed, GlossaryList } from './glossary.tsx'
 import { shortText } from './scan.ts'
 import { DataModel, DiffView, FlowDiagram, HeatMap, ImpactGraph, OptionsMatrices, RiskMatrix, SequenceDiagram, StateDiagram, TimelineStrip, type ComparedDecision, type Episode, type HeatTile, type PlacedRisk, type impactFor } from './diagrams.tsx'
 
@@ -34,6 +38,12 @@ export type NodeActions = {
   risksFor: (id: string) => PlacedRisk[] | undefined
   /** The data structures a "Data model" card draws, if it is one. */
   dataModelFor: (id: string) => EntityInput[] | undefined
+  /** The inputs a threat model card draws from the boundary cards beside it, if it is one. */
+  threatFor: (id: string) => ThreatInput[] | undefined
+  /** The system a system context card draws, if it is one. */
+  contextFor: (id: string) => ContextInput | undefined
+  /** The board's glossary: these terms are marked in card text and show their meaning on hover. */
+  glossary: Term[]
   /** Move the view to an item. */
   focus: (id: string) => void
   /** Open comments on each item, for its badge. */
@@ -237,14 +247,15 @@ export function FrameNode({ id, data, selected }: NodeProps<ItemNode>) {
 const ROLE_LABEL: Partial<Record<CardRole, string>> = {
   overview: 'How it works', sequence: 'Sequence', lifecycle: 'Lifecycle', requirement: 'Asked for', impact: 'Impact', data: 'Data structure', boundary: 'Trust boundary', failure: 'Failure mode',
   area: 'Area', decision: 'Decision', invariant: 'Invariant', risk: 'Risk', loose_end: 'Loose end', follow_up: 'Follow-up',
-  plan: 'Plan vs. actual', timeline: 'Timeline', summary: 'Summary', study: 'Study', answer: 'Answer', brief: 'Brief', diff: 'Before/after'
+  plan: 'Plan vs. actual', timeline: 'Timeline', summary: 'Summary', study: 'Study', answer: 'Answer', brief: 'Brief', diff: 'Before/after',
+  context: 'System context', glossary: 'Glossary'
 }
 /** Findings must show their evidence; a finding with none says so. Delivered results cite inside their text. */
-const CITED_ROLES = new Set<CardRole>(['diff', 'overview', 'sequence', 'lifecycle', 'requirement', 'impact', 'data', 'boundary', 'failure', 'area', 'decision', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'summary', 'study'])
+const CITED_ROLES = new Set<CardRole>(['diff', 'overview', 'sequence', 'lifecycle', 'requirement', 'impact', 'data', 'boundary', 'failure', 'area', 'decision', 'invariant', 'risk', 'loose_end', 'follow_up', 'plan', 'timeline', 'summary', 'study', 'context', 'glossary'])
 const STATUS_LABEL = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" } as const
 
 export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
-  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, heatFor, impactFor, timelineFor, optionsFor, risksFor, dataModelFor, focus, toggleFold, offerArea } = useActions()
+  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, heatFor, impactFor, timelineFor, optionsFor, risksFor, dataModelFor, threatFor, contextFor, glossary, focus, toggleFold, offerArea } = useActions()
   const item = data.item
   if (item.kind !== 'card') return null
   const fold = editingId === id ? undefined : data.fold
@@ -271,6 +282,22 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
         ) : item.role === 'diff' ? (
           <div className="card-body card-figure nowheel">
             <DiffView body={item.body} />
+          </div>
+        ) : item.role === 'glossary' ? (
+          <div className="card-body nowheel">
+            <GlossaryList terms={parseGlossary(item.body)} />
+          </div>
+        ) : contextFor(id) ? (
+          <div className="card-body card-figure nowheel">
+            <ContextDiagram input={contextFor(id)!} />
+            <p className="figure-text">
+              <Glossed text={contextFor(id)!.summary} terms={glossary} />
+            </p>
+          </div>
+        ) : threatFor(id)?.length ? (
+          <div className="card-body card-figure nowheel">
+            <ThreatModel inputs={threatFor(id)!} go={focus} />
+            <p className="figure-text">{item.body}</p>
           </div>
         ) : timelineFor(id) ? (
           <div className="card-body card-figure nowheel">
@@ -315,15 +342,21 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
             ) : (
               <FlowDiagram input={diagramFor(id)!} />
             )}
-            <p className="figure-text">{item.role === 'sequence' ? item.body.split('\n').filter(l => l.startsWith('Starts when: ')).join('\n') : item.body}</p>
+            <p className="figure-text">
+              <Glossed text={item.role === 'sequence' ? item.body.split('\n').filter(l => l.startsWith('Starts when: ')).join('\n') : item.body} terms={glossary} />
+            </p>
           </div>
         ) : fold === 'short' ? (
           // Folded: the first lines only; a click on them, or the button, opens the card.
           <div className="card-body" onClick={toggle}>
-            <div className="card-short">{shortText(item.body)}</div>
+            <div className="card-short">
+              <Glossed text={shortText(item.body)} terms={glossary} />
+            </div>
           </div>
         ) : (
-          <div className="card-body nowheel">{item.body}</div>
+          <div className="card-body nowheel">
+            <Glossed text={item.body} terms={glossary} />
+          </div>
         )}
         {fold && (
           <button
