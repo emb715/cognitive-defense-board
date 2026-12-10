@@ -1,6 +1,6 @@
 import { askAbout, handToClaude, itemsInArea, runRoute, suggestGroups, type Deps } from './agents/ops.ts'
 import { answerThread } from './agents/comments.ts'
-import { mentionsClaude, type Thread } from './comments.ts'
+import { mentionsClaude, pointOf, type Thread } from './comments.ts'
 import { answerKey, markStudied } from './defense/answers.ts'
 import { toBriefHtml, toBriefMarkdown } from './defense/brief.ts'
 import { DefenseStore, gradeAnswer, markBoard, type Drill } from './defense/defense.ts'
@@ -277,7 +277,9 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
     if (method === 'POST') {
       const input = await r.body()
       const text = String(input.text ?? '')
-      const thread = s.comments.create(id, { item: typeof input.item === 'string' ? input.item : null, author: 'you', text })
+      // `at` pins the thread to a spot on the board instead of an item.
+      const at = input.at === undefined || input.at === null ? null : pointOf(input.at)
+      const thread = s.comments.create(id, { item: typeof input.item === 'string' ? input.item : null, at, author: 'you', text })
       return { thread, job: answerIfAsked(s, thread, text) }
     }
   }
@@ -295,6 +297,7 @@ export async function moreRoutes(s: Services, r: Request): Promise<unknown | Fil
       const input = await r.body()
       return { thread: s.comments.resolve(id, input.resolved !== false) }
     }
+    if (b === 'move') return { thread: s.comments.move(id, pointOf(await r.body())) }
   }
 
   // --- citations, exports, agents on a board -------------------------------------------------------

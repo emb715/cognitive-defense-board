@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { Board } from '../../core/src/types.ts'
 import type { Thread } from './api.ts'
 
@@ -11,6 +11,9 @@ export function anchorLabel(board: Board, item: string | null): string {
   return words.length > 70 ? `${words.slice(0, 69)}…` : words || 'An untitled item'
 }
 
+/** What a thread is about: its item, the whole board, or a pin, which never quotes the cards around it. */
+export const threadLabel = (board: Board, thread: Thread) => (thread.pin ? 'Pinned on the board' : anchorLabel(board, thread.item))
+
 /** Open comments per item, for the badges on the board. */
 export function commentCounts(threads: Thread[]): Record<string, number> {
   const counts: Record<string, number> = {}
@@ -21,8 +24,22 @@ export function commentCounts(threads: Thread[]): Record<string, number> {
 const who = (author: string) => (author === 'you' ? 'You' : author === 'claude' ? 'Claude' : author)
 const when = (at: number) => new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-/** A text box that sends on Cmd/Ctrl+Enter. Resolves true when the text was kept. */
-function Composer({ label, placeholder, action, onSend }: { label: string; placeholder: string; action: string; onSend: (text: string) => Promise<boolean> }) {
+/** A text box that sends on Cmd/Ctrl+Enter, and gives up on Esc when it can be cancelled. Resolves true when the text was kept. */
+export function Composer({
+  label,
+  placeholder,
+  action,
+  onSend,
+  onCancel,
+  autoFocus
+}: {
+  label: string
+  placeholder: string
+  action: string
+  onSend: (text: string) => Promise<boolean>
+  onCancel?: () => void
+  autoFocus?: boolean
+}) {
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const send = async (event?: FormEvent) => {
@@ -34,13 +51,25 @@ function Composer({ label, placeholder, action, onSend }: { label: string; place
   }
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void send()
+    else if (event.key === 'Escape' && onCancel) {
+      event.preventDefault()
+      event.stopPropagation()
+      onCancel()
+    }
   }
   return (
     <form className="comment-composer" onSubmit={send}>
-      <textarea className="field" value={text} onChange={e => setText(e.target.value)} onKeyDown={onKey} placeholder={placeholder} aria-label={label} rows={2} disabled={sending} />
-      <button type="submit" className="btn" data-size="sm" data-variant="primary" disabled={!text.trim() || sending}>
-        {action}
-      </button>
+      <textarea className="field" value={text} onChange={e => setText(e.target.value)} onKeyDown={onKey} placeholder={placeholder} aria-label={label} rows={2} disabled={sending} autoFocus={autoFocus} />
+      <div className="comment-composer-actions">
+        {onCancel && (
+          <button type="button" className="btn" data-size="sm" data-variant="quiet" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+        <button type="submit" className="btn" data-size="sm" data-variant="primary" disabled={!text.trim() || sending}>
+          {action}
+        </button>
+      </div>
     </form>
   )
 }
@@ -59,7 +88,9 @@ export function CommentsPanel({
   onComment,
   onReply,
   onResolve,
-  onShowSuggestions
+  onShowSuggestions,
+  highlight = null,
+  onGoToPin
 }: {
   board: Board
   threads: Thread[]
@@ -72,8 +103,16 @@ export function CommentsPanel({
   onReply: (thread: string, text: string) => Promise<boolean>
   onResolve: (thread: string, resolved: boolean) => void
   onShowSuggestions: () => void
+  /** A thread just opened from its pin on the board: marked, and scrolled to. */
+  highlight?: string | null
+  /** Bring a pinned thread's spot into view on the board. */
+  onGoToPin?: (thread: string) => void
 }) {
   const shown = threads.filter(t => !t.resolved && (focus === null || t.item === focus))
+  const marked = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (highlight) marked.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [highlight])
   return (
     <aside className="panel" aria-label="Comments">
       <h2>Comments</h2>
@@ -95,9 +134,24 @@ export function CommentsPanel({
       />
       {shown.length === 0 && <p className="panel-note">{focus ? 'No open threads on this item.' : 'No open threads.'}</p>}
       {shown.map(thread => (
-        <section key={thread.id} className="thread" aria-label={`Thread on ${anchorLabel(board, thread.item)}`}>
+        <section
+          key={thread.id}
+          ref={thread.id === highlight ? marked : undefined}
+          className="thread"
+          data-highlight={thread.id === highlight ? '' : undefined}
+          aria-label={`Thread on ${threadLabel(board, thread)}`}
+        >
           <div className="thread-head">
-            {thread.item && focus === null ? (
+            {thread.pin ? (
+              <>
+                <span className="thread-anchor">Pinned on the board</span>
+                {onGoToPin && (
+                  <button className="btn" data-size="sm" data-variant="quiet" onClick={() => onGoToPin(thread.id)} title="Show this pin on the board">
+                    Go to it
+                  </button>
+                )}
+              </>
+            ) : thread.item && focus === null ? (
               <button className="thread-anchor" onClick={() => onFocus(thread.item)} title="Show this item's threads">
                 {anchorLabel(board, thread.item)}
               </button>

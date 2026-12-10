@@ -1,5 +1,5 @@
 import type { Job } from '../../core/src/agents/jobs.ts'
-import type { Thread } from '../../core/src/comments.ts'
+import type { Point, Thread } from '../../core/src/comments.ts'
 import type { AnswerKey } from '../../core/src/defense/answers.ts'
 import type { AreaStanding, Grade, Question, QuestionStanding } from '../../core/src/defense/defense.ts'
 import type { Citation } from '../../core/src/evidence/provenance.ts'
@@ -73,6 +73,9 @@ export const api = {
   comment: (boardId: string, item: string | null, text: string) => post<{ thread: Thread; job?: Job }>(`/boards/${boardId}/comments`, { item, text }),
   reply: (threadId: string, text: string) => post<{ thread: Thread; job?: Job }>(`/comment-threads/${threadId}/replies`, { text }),
   resolveThread: (threadId: string, resolved: boolean) => post<{ thread: Thread }>(`/comment-threads/${threadId}/resolve`, { resolved }),
+  /** Start a thread pinned to a spot on the board, and move a pin. */
+  pin: (boardId: string, at: Point, text: string) => post<{ thread: Thread; job?: Job }>(`/boards/${boardId}/comments`, { at, text }),
+  movePin: (threadId: string, at: Point) => post<{ thread: Thread }>(`/comment-threads/${threadId}/move`, at),
 
   // Changes and evidence
   changes: () => call<{ changes: ChangeSummary[] }>('/changes').then(r => r.changes),

@@ -108,6 +108,22 @@ describe('MCP tools', () => {
     assert.equal((await call('comments_list')).threads.length, 0)
     assert.equal((await call('comment_reply', { thread: 'c_nope', text: 'x' })).isError, true)
   })
+
+  test('comments_list gives a pin its spot and the items near it', async () => {
+    const { store, call } = await connect()
+    const comments = new CommentStore(store.db)
+    const board = store.createBoard({ name: 'Pinned' }, [{ id: 'i_q', ...note('Queue depth', 0, 0) }, { id: 'i_far', ...note('Far card', 4000, 4000) }])
+    const pin = comments.create(board.id, { at: { x: 100, y: 150 }, author: 'you', text: 'What happens here?' })
+    const lonely = comments.create(board.id, { at: { x: -2000, y: -2000 }, author: 'you', text: 'Nothing here' })
+    const listed = (await call('comments_list', { board: 'Pinned' })).threads as Array<{ thread: string; about: string; pinned_at?: { x: number; y: number } }>
+    const found = listed.find(t => t.thread === pin.id)!
+    assert.deepEqual(found.pinned_at, { x: 100, y: 150 })
+    assert.match(found.about, /pin on the board near: Queue depth/)
+    assert.doesNotMatch(found.about, /Far card/)
+    assert.match(listed.find(t => t.thread === lonely.id)!.about, /empty part of the board/)
+    const replied = await call('comment_reply', { thread: pin.id, text: 'It backs up.' })
+    assert.equal(replied.comments, 2)
+  })
 })
 
 describe('HTTP API', () => {

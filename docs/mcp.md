@@ -51,7 +51,7 @@ The canvas follows what a chat changes, live.
 | `whathappened_evidence`, `whathappened_write` | Read the evidence pack (a long change slice by slice, with `slice: 1, 2, …`) and write the cited board |
 | `change_stack` | A change's PRs in dependency order, with each PR's board and the overview |
 | `defense_status` | Readiness and where each area stands |
-| `comments_list`, `comment_reply` | Pick up open comment threads and reply, optionally resolving |
+| `comments_list`, `comment_reply` | Pick up open comment threads (a pin's has its spot and the items near it) and reply, optionally resolving |
 
 ## Things to ask
 

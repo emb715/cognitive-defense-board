@@ -15,18 +15,23 @@ export type Comment = {
   redactions: number
 }
 
+/** A spot on the board, in the canvas's own coordinates: it moves with the board as you pan and zoom. */
+export type Point = { x: number; y: number }
+
 export type Thread = {
   id: string
   board: string
-  /** The board item it is about; null for the whole board. */
+  /** The board item it is about; null for the whole board or a pin. */
   item: string | null
+  /** Where a pinned thread sits on the board. Absent for item and board threads. */
+  pin?: Point
   resolved: boolean
   at: number
   updatedAt: number
   comments: Comment[]
 }
 
-type Row = { id: string; board: string; thread: string; item: string | null; author: string; text: string; at: number; resolved: number; proposal: string | null; redactions: number }
+type Row = { id: string; board: string; thread: string; item: string | null; author: string; text: string; at: number; resolved: number; proposal: string | null; redactions: number; x: number | null; y: number | null }
 
 export const COMMENT_LIMIT = 2000
 
@@ -36,6 +41,19 @@ export const mentionsClaude = (text: string) => MENTION.test(text)
 
 /** Who wrote a comment: `you` for the person, otherwise an agent's name. */
 const authorOf = (value: unknown) => clean(value, 40).toLowerCase() || 'claude'
+
+/** How far from the origin a pin may sit; well past any board, short of numbers that misbehave. */
+const REACH = 1_000_000
+
+/** A pin's spot, rounded to whole units; refused when either coordinate is not a usable number. */
+export function pointOf(value: unknown): Point {
+  const at = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const coord = (n: unknown) => {
+    if (typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > REACH) throw new InvalidChange('a pin needs x and y on the board')
+    return Math.round(n)
+  }
+  return { x: coord(at.x), y: coord(at.y) }
+}
 
 /**
  * Comment threads on a board, anchored to an item or to the board itself. Text is cleaned and
@@ -60,17 +78,19 @@ export class CommentStore {
     return { text, redactions: hits.length }
   }
 
-  /** Start a thread on an item (or the board when `item` is empty). */
-  create(boardId: string, input: { item?: string | null; author: string; text: string }): Thread {
+  /** Start a thread on an item, pinned at a spot (`at`), or on the board when neither is given. */
+  create(boardId: string, input: { item?: string | null; at?: Point | null; author: string; text: string }): Thread {
     const board = this.db.prepare(`select id from boards where id = ?`).get(boardId)
     if (!board) throw new NotFound(`no board ${boardId}`)
     const item = input.item || null
+    if (item && input.at) throw new InvalidChange('a comment is on an item or pinned to a spot, not both')
+    const pin = input.at ? pointOf(input.at) : null
     if (item && !this.db.prepare(`select 1 from items where board = ? and id = ?`).get(boardId, item)) throw new NotFound(`no item ${item} on this board`)
     const { text, redactions } = this.textOf(input.text)
     const id = uid('c')
     this.db
-      .prepare(`insert into comments (id, board, thread, item, author, text, at, resolved, redactions) values (?, ?, ?, ?, ?, ?, ?, 0, ?)`)
-      .run(id, boardId, id, item, authorOf(input.author), text, Date.now(), redactions)
+      .prepare(`insert into comments (id, board, thread, item, author, text, at, resolved, redactions, x, y) values (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`)
+      .run(id, boardId, id, item, authorOf(input.author), text, Date.now(), redactions, pin?.x ?? null, pin?.y ?? null)
     this.tick()
     return this.thread(id)
   }
@@ -91,6 +111,16 @@ export class CommentStore {
   resolve(threadId: string, resolved = true): Thread {
     this.root(threadId)
     this.db.prepare(`update comments set resolved = ? where id = ?`).run(resolved ? 1 : 0, threadId)
+    this.tick()
+    return this.thread(threadId)
+  }
+
+  /** Move a pin to another spot. Only pinned threads have a spot to move. */
+  move(threadId: string, to: Point): Thread {
+    const root = this.root(threadId)
+    if (root.x === null || root.y === null) throw new InvalidChange('only a pinned comment can be moved')
+    const at = pointOf(to)
+    this.db.prepare(`update comments set x = ?, y = ? where id = ?`).run(at.x, at.y, threadId)
     this.tick()
     return this.thread(threadId)
   }
@@ -142,6 +172,7 @@ function toThread(rows: Row[]): Thread {
     id: root.thread,
     board: root.board,
     item: root.item,
+    ...(root.x !== null && root.y !== null ? { pin: { x: root.x, y: root.y } } : {}),
     resolved: root.resolved === 1,
     at: root.at,
     updatedAt: Math.max(...rows.map(r => r.at)),

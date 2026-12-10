@@ -31,6 +31,8 @@
  *                  .card-fold (a long card shown short, and the way to open or close it),
  *                  .comment-badge (an item's comment count on the board), .thread and .comment (a comment
  *                  thread in the Comments tab), .comment-composer (writing one), .comment-focus (which item),
+ *                  .comment-pin (a thread pinned to a spot on the board; .pin-layer holds them over the canvas,
+ *                  .pin-draft is a new one being written),
  *                  .field-note (what a field was read as, toned ok / warn / danger), .step-list (the steps of
  *                  background work, done / now / next)
  *   4. Deltas      scoped adjustments, and the overrides of the canvas library (xyflow).
@@ -520,6 +522,26 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 .comment-focus > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comment-composer { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-2); }
 .comment-composer .field { width: 100%; min-height: 0; resize: vertical; }
+.comment-composer-actions { display: flex; gap: var(--s-2); }
+/* A pin: a speech-bubble marker whose sharp corner sits on its spot, showing how many comments it holds. */
+.pin-layer { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+.comment-pin {
+  position: absolute; display: grid; place-items: center; pointer-events: auto; touch-action: none;
+  min-width: 28px; height: 28px; padding: 0 var(--s-1); transform: translateY(-100%);
+  border: 2px solid var(--surface); border-radius: 999px 999px 999px 0; background: var(--accent); color: var(--accent-ink);
+  font: inherit; font-size: var(--text-xs); font-weight: 700; line-height: 1; cursor: grab; box-shadow: var(--shadow-1);
+}
+.comment-pin[data-dragging] { cursor: grabbing; box-shadow: var(--shadow-2); }
+.comment-pin[data-active] { box-shadow: var(--ring), var(--shadow-2); }
+.comment-pin:focus-visible { outline: none; box-shadow: var(--ring); }
+.pin-draft { position: absolute; pointer-events: auto; }
+.pin-draft .comment-pin { position: absolute; left: 0; top: 0; cursor: default; }
+.pin-draft-box {
+  position: absolute; left: calc(28px + var(--s-2)); top: -28px; width: 280px; padding: var(--s-3);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-2);
+}
+.pin-draft[data-flip] .pin-draft-box { left: auto; right: var(--s-2); }
+.thread[data-highlight] { border-color: var(--accent); box-shadow: var(--ring); }
 .thread {
   display: flex; flex-direction: column; gap: var(--s-2);
   padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
@@ -713,6 +735,7 @@ button.thread-anchor:hover { color: var(--accent); }
 /* (canvas library overrides follow) ---------------------------------------------------------------------------------- */
 .canvas { position: relative; min-width: 0; min-height: 0; container-type: inline-size; container-name: canvas; }
 .canvas[data-tool='pen'] .react-flow__pane { cursor: crosshair; }
+.canvas[data-tool='comment'] .react-flow__pane, .canvas[data-tool='comment'] .react-flow__node { cursor: copy; }
 /* While touring, everything but the current stop steps back a little. */
 .canvas .react-flow__node, .canvas .react-flow__edge { transition: opacity 200ms; }
 .canvas[data-touring] .react-flow__node:not(.is-tour-focus), .canvas[data-touring] .react-flow__edge:not(.is-tour-focus), .edge-label[data-dimmed] { opacity: 0.35; }
