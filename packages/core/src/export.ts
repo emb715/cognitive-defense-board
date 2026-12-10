@@ -93,7 +93,7 @@ export function toCsv(board: Board, evidence: EvidenceRecord[] = []): string {
       const citations = citationsOf(item, records, gh)
       rows.push([
         section.title,
-        item.kind === 'card' ? (item.role ?? 'card') : item.kind,
+        item.kind === 'card' ? (item.role ?? (item.diagram ? `${item.diagram} diagram` : 'card')) : item.kind,
         item.kind === 'card' ? `${item.title}\n${item.body}` : textOf(item),
         item.kind === 'action' ? (item.owner ?? '') : '',
         item.kind === 'action' ? (item.due ?? '') : '',

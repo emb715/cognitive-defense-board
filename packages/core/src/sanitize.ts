@@ -1,4 +1,4 @@
-import { CARD_ROLES, DEFENSE_STATUSES, LIMITS, NOTE_COLORS, type CardRole, type DefenseStatus, type ItemData, type NoteColor, type Progress } from './types.ts'
+import { CARD_ROLES, DEFENSE_STATUSES, DIAGRAM_KINDS, LIMITS, NOTE_COLORS, type CardRole, type DefenseStatus, type DiagramKind, type ItemData, type NoteColor, type Progress } from './types.ts'
 
 export class InvalidChange extends Error {}
 
@@ -97,7 +97,8 @@ export function sanitizeItem(raw: Record<string, unknown>): ItemData {
         role: CARD_ROLES.includes(raw.role as CardRole) ? (raw.role as CardRole) : undefined,
         evidence: evidenceIds(raw.evidence),
         area: optional(raw.area, 120),
-        status: DEFENSE_STATUSES.includes(raw.status as DefenseStatus) ? (raw.status as DefenseStatus) : undefined
+        status: DEFENSE_STATUSES.includes(raw.status as DefenseStatus) ? (raw.status as DefenseStatus) : undefined,
+        diagram: DIAGRAM_KINDS.includes(raw.diagram as DiagramKind) ? (raw.diagram as DiagramKind) : undefined
       }
     case 'stroke': {
       const points = Array.isArray(raw.points) ? raw.points.slice(0, 4000).map(p => num(p, 0)) : []
