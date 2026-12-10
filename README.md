@@ -66,7 +66,8 @@ change, before/after diffs, a timeline strip, plan vs. actual and a glossary.
 - **Every claim is cited.** Cards and arrows link the commit and line, PR, review or message they
   rest on; anything without evidence says "inferred".
 - **Local first.** Everything lives in `~/.cognitive-defense/` (or `CDB_HOME`); the server listens
-  on 127.0.0.1 only.
+  on 127.0.0.1 only. It offers the git repositories it finds under your home folder (or
+  `CDB_REPO_HOME`).
 - **Secrets stay out.** Keys, tokens and passwords are stripped before anything is stored or shown.
 - **No model call until you ask.** Only a button that says so, a test answer, an `@claude` comment
   or a chat calls a model.

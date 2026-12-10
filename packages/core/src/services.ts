@@ -71,6 +71,7 @@ export function createServices(overrides: Partial<Services> = {}): Services {
     jobs: overrides.jobs ?? new Jobs(() => bump(db)),
     run: overrides.run,
     projectsDir: overrides.projectsDir,
-    home: overrides.home
+    // Where to look for repositories to offer: your home folder, unless CDB_REPO_HOME names another.
+    home: overrides.home ?? (process.env.CDB_REPO_HOME || undefined)
   }
 }
