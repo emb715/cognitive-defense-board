@@ -1,6 +1,6 @@
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from '@xyflow/react'
 import { createContext, useContext, useEffect, useRef, type KeyboardEvent } from 'react'
-import type { CardRole, Item } from '../../core/src/types.ts'
+import type { CardRole, Item, Placed } from '../../core/src/types.ts'
 import type { EntityInput, FlowInput } from '../../core/src/diagrams.ts'
 import type { CitationInfo } from './api.ts'
 import { previewProps } from './cite-preview.tsx'
@@ -20,6 +20,8 @@ export type NodeActions = {
   commit: (id: string, fields: Record<string, unknown>) => void
   stopEditing: () => void
   resize: (id: string, box: { x: number; y: number; w: number; h: number }) => void
+  /** Keep where the parts of a card's drawing were dragged; null puts them back where the flows place them. */
+  place: (id: string, placed: Placed | null) => void
   /** How each evidence id reads and opens, for this board. */
   citations: Record<string, CitationInfo>
   hand: (id: string) => void
@@ -257,7 +259,7 @@ const CITED_ROLES = new Set<CardRole>(['diff', 'overview', 'sequence', 'lifecycl
 const STATUS_LABEL = { defended: 'Defended', shaky: 'Shaky', cant_explain: "Can't explain" } as const
 
 export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
-  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, heatFor, impactFor, timelineFor, optionsFor, risksFor, dataModelFor, threatFor, contextFor, glossary, focus, toggleFold, offerArea } = useActions()
+  const { editingId, commit, stopEditing, citations, openCitation, diagramFor, place, heatFor, impactFor, timelineFor, optionsFor, risksFor, dataModelFor, threatFor, contextFor, glossary, focus, toggleFold, offerArea } = useActions()
   const item = data.item
   if (item.kind !== 'card') return null
   const fold = editingId === id ? undefined : data.fold
@@ -284,7 +286,7 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
             <InlineEdit value={item.body} onDone={body => (body !== item.body ? commit(id, { body }) : stopEditing())} />
           </div>
         ) : item.diagram ? (
-          <DiagramCardBody card={item} go={focus} />
+          <DiagramCardBody card={item} go={focus} place={place} />
         ) : item.role === 'diff' ? (
           <div className="card-body card-figure scroll-body">
             <DiffView body={item.body} />
@@ -346,7 +348,7 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
             {item.role === 'sequence' ? (
               <SequenceDiagram body={item.body} evidence={item.evidence ?? []} citations={citations} open={openCitation} />
             ) : (
-              <FlowDiagram input={diagramFor(id)!} />
+              <FlowDiagram input={diagramFor(id)!} onPlace={placed => place(id, placed)} />
             )}
             <p className="figure-text">
               <Glossed text={item.role === 'sequence' ? item.body.split('\n').filter(l => l.startsWith('Starts when: ')).join('\n') : item.body} terms={glossary} />

@@ -12,7 +12,7 @@ const actions = (extra: Partial<NodeActions> = {}): NodeActions => ({
   startEditing: vi.fn(),
   commit: vi.fn(),
   stopEditing: vi.fn(),
-  resize: vi.fn(),
+  resize: vi.fn(), place: vi.fn(),
   citations: {},
   hand: vi.fn(),
   openCitation: vi.fn(),

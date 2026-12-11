@@ -2,8 +2,8 @@ import {
   areaStats, DATA_MODEL_TITLE, episodeStats, HEAT_SHAPE, HEAT_TITLE, impactStats, LANES, layoutEntities, layoutFlow, layoutImpact, layoutOptions, layoutRiskMatrix, layoutSequence, layoutStates, layoutTimeline, layoutTreemap, parseDataModel, parseLifecycle, parseOptions, parseSequence, riskLevels, type EntityInput, type FlowInput, type Level, type LifecycleInput, type SequenceStepInput, type OptionsMatrix, type RiskKind
 } from '../../core/src/diagrams.ts'
 import { splitHunks } from '../../core/src/defense/diffs.ts'
-import type { KeyboardEvent } from 'react'
-import type { Item } from '../../core/src/types.ts'
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import type { Item, Placed } from '../../core/src/types.ts'
 import type { CitationInfo } from './api.ts'
 import { previewProps } from './cite-preview.tsx'
 
@@ -21,43 +21,95 @@ export function flowDiagrams(items: Item[]): Map<string, FlowInput> {
     const parts = items.filter((i): i is Extract<Item, { kind: 'card' }> => i.kind === 'card' && i.role === 'overview' && i.id !== lead.id && i.group === lead.group)
     const ids = new Set(parts.map(p => p.id))
     const flows = items.filter((i): i is Extract<Item, { kind: 'arrow' }> => i.kind === 'arrow' && ids.has(i.from) && ids.has(i.to))
-    if (parts.length) out.set(lead.id, { parts: parts.map(p => ({ id: p.id, name: p.title, does: p.body.split('\nArea:')[0]! })), flows: flows.map(f => ({ from: f.from, to: f.to, label: f.label ?? '' })) })
+    if (parts.length) out.set(lead.id, { parts: parts.map(p => ({ id: p.id, name: p.title, does: p.body.split('\nArea:')[0]! })), flows: flows.map(f => ({ from: f.from, to: f.to, label: f.label ?? '' })), placed: lead.kind === 'card' ? lead.placed : undefined })
   }
   return out
 }
 
-export function FlowDiagram({ input }: { input: FlowInput }) {
-  const l = layoutFlow(input)
+/**
+ * Parts and flows. With `onPlace`, a part drags to a new spot inside the drawing (its arrows follow),
+ * and the spot is kept on the card; "Reset layout" puts every part back where the flows place it.
+ */
+export function FlowDiagram({ input, onPlace }: { input: FlowInput; onPlace?: (placed: Placed | null) => void }) {
+  const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null)
+  /** Where the drag began: the pointer, the part, drawing units per screen pixel, and the drawing's size then. */
+  const from = useRef<{ id: string; px: number; py: number; x: number; y: number; scale: number; width: number; height: number; at?: { x: number; y: number } } | null>(null)
+  const l = layoutFlow(drag ? { ...input, placed: { ...input.placed, [drag.id]: { x: drag.x, y: drag.y } } } : input)
+  // While a part moves the drawing keeps its size, so the part stays under the pointer; it grows on drop.
+  const width = from.current?.width ?? l.width
+  const height = from.current?.height ?? l.height
   const { w, h } = l.box
+
+  const down = (event: PointerEvent<SVGGElement>, id: string) => {
+    if (!onPlace || event.button !== 0) return
+    const svg = event.currentTarget.ownerSVGElement
+    const at = l.nodes.find(n => n.id === id)
+    if (!svg || !at) return
+    event.stopPropagation()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    const rect = svg.getBoundingClientRect()
+    from.current = { id, px: event.clientX, py: event.clientY, x: at.x, y: at.y, scale: rect.width ? l.width / rect.width : 1, width: l.width, height: l.height }
+  }
+  const move = (event: PointerEvent<SVGGElement>) => {
+    const f = from.current
+    if (!f) return
+    const x = Math.max(0, Math.round(f.x + (event.clientX - f.px) * f.scale))
+    const y = Math.max(0, Math.round(f.y + (event.clientY - f.py) * f.scale))
+    f.at = { x, y }
+    setDrag({ id: f.id, x, y })
+  }
+  // Read the spot from the ref: a quick release can come before React has drawn the last move.
+  const up = () => {
+    const f = from.current
+    from.current = null
+    setDrag(null)
+    if (f?.at && onPlace && (Math.abs(f.at.x - f.x) > 2 || Math.abs(f.at.y - f.y) > 2)) onPlace({ ...input.placed, [f.id]: f.at })
+  }
+
   return (
-    <svg className="diagram" viewBox={`0 0 ${l.width} ${l.height}`} role="img" aria-label={`How it works: ${input.parts.length} parts and ${input.flows.length} flows`}>
-      <defs>
-        <marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M0 0L10 5L0 10z" className="arrowhead" />
-        </marker>
-      </defs>
-      {l.edges.map(e => (
-        <path key={`e${e.n}`} className="flow" d={e.path} markerEnd="url(#flow-arrow)" />
-      ))}
-      {l.nodes.map(n => (
-        <g key={n.id} className="part">
-          <title>{`${input.parts.find(p => p.id === n.id)?.name}: ${input.parts.find(p => p.id === n.id)?.does}`}</title>
-          <rect x={n.x} y={n.y} width={w} height={h} rx={10} />
-          <text x={n.x + 12} y={n.y + 24} className="part-name">{n.name}</text>
-          {n.lines.map((line, i) => (
-            <text key={i} x={n.x + 12} y={n.y + 44 + i * 16} className="part-does">{line}</text>
-          ))}
-        </g>
-      ))}
-      {/* Badges last, so they sit on top of the parts. Hover one for what the flow carries. */}
-      {l.edges.map(e => (
-        <g key={`b${e.n}`} className="badge">
-          <title>{`${e.n}. ${e.label || 'no label'}`}</title>
-          <circle cx={e.badge.x} cy={e.badge.y} r={10} />
-          <text x={e.badge.x} y={e.badge.y + 4} textAnchor="middle">{e.n}</text>
-        </g>
-      ))}
-    </svg>
+    <>
+      <svg className="diagram" data-movable={onPlace ? '' : undefined} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`How it works: ${input.parts.length} parts and ${input.flows.length} flows`}>
+        <defs>
+          <marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0L10 5L0 10z" className="arrowhead" />
+          </marker>
+        </defs>
+        {l.edges.map(e => (
+          <path key={`e${e.n}`} className="flow" d={e.path} markerEnd="url(#flow-arrow)" />
+        ))}
+        {l.nodes.map(n => (
+          <g
+            key={n.id}
+            className={onPlace ? 'part nodrag' : 'part'}
+            data-dragging={drag?.id === n.id || undefined}
+            onPointerDown={event => down(event, n.id)}
+            onPointerMove={move}
+            onPointerUp={up}
+            onPointerCancel={up}
+          >
+            <title>{`${input.parts.find(p => p.id === n.id)?.name}: ${input.parts.find(p => p.id === n.id)?.does}`}</title>
+            <rect x={n.x} y={n.y} width={w} height={h} rx={10} />
+            <text x={n.x + 12} y={n.y + 24} className="part-name">{n.name}</text>
+            {n.lines.map((line, i) => (
+              <text key={i} x={n.x + 12} y={n.y + 44 + i * 16} className="part-does">{line}</text>
+            ))}
+          </g>
+        ))}
+        {/* Badges last, so they sit on top of the parts. Hover one for what the flow carries. */}
+        {l.edges.map(e => (
+          <g key={`b${e.n}`} className="badge">
+            <title>{`${e.n}. ${e.label || 'no label'}`}</title>
+            <circle cx={e.badge.x} cy={e.badge.y} r={10} />
+            <text x={e.badge.x} y={e.badge.y + 4} textAnchor="middle">{e.n}</text>
+          </g>
+        ))}
+      </svg>
+      {onPlace && input.placed && (
+        <button type="button" className="card-fold nodrag" onClick={() => onPlace(null)}>
+          Reset layout
+        </button>
+      )}
+    </>
   )
 }
 

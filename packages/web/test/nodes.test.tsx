@@ -10,7 +10,7 @@ const card = (id: string, title: string, body: string, extra: Partial<Item> = {}
 
 function show(item: Item, over: Partial<NodeActions> = {}) {
   const actions: NodeActions = {
-    editingId: null, startEditing: vi.fn(), commit: vi.fn(), stopEditing: vi.fn(), resize: vi.fn(), citations: {}, hand: vi.fn(), openCitation: vi.fn(), busy: new Set(),
+    editingId: null, startEditing: vi.fn(), commit: vi.fn(), stopEditing: vi.fn(), resize: vi.fn(), place: vi.fn(), citations: {}, hand: vi.fn(), openCitation: vi.fn(), busy: new Set(),
     diagramFor: () => undefined, heatFor: () => undefined, impactFor: () => undefined, timelineFor: () => undefined, optionsFor: () => undefined, risksFor: () => undefined, dataModelFor: () => undefined, threatFor: () => undefined, contextFor: () => undefined, glossary: [], toggleFold: vi.fn(), offerArea: vi.fn(), focus: vi.fn(), comments: {}, openComments: vi.fn(),
     ...over
   }

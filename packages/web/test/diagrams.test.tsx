@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import type { Item } from '../../core/src/types.ts'
 import { DataModel, DiffView, FlowDiagram, HeatMap, ImpactGraph, SequenceDiagram, StateDiagram, TimelineStrip, dataModelFor, flowDiagrams, heatFor, impactFor, timelineFor } from '../src/diagrams.tsx'
@@ -22,6 +22,37 @@ describe('diagrams drawn from the board', () => {
     const { container } = render(<FlowDiagram input={d} />)
     expect(container.querySelectorAll('.part')).toHaveLength(2)
     expect(container.querySelector('.badge title')!.textContent).toBe('1. GlobalQuestDate')
+  })
+
+  test('a part drags to a new spot, kept through onPlace; Reset layout clears it', () => {
+    const input = { parts: ['a', 'b'].map(id => ({ id, name: id, does: '' })), flows: [{ from: 'a', to: 'b', label: '' }] }
+    const onPlace = vi.fn()
+    const { container, rerender } = render(<FlowDiagram input={input} onPlace={onPlace} />)
+    const part = container.querySelectorAll('.part')[1]!
+    expect(part.classList.contains('nodrag')).toBe(true)
+    const x = Number(part.querySelector('rect')!.getAttribute('x'))
+    fireEvent.pointerDown(part, { button: 0, clientX: 10, clientY: 10 })
+    fireEvent.pointerMove(part, { clientX: 70, clientY: 40 })
+    expect(Number(part.querySelector('rect')!.getAttribute('x'))).toBe(x + 60)
+    fireEvent.pointerUp(part)
+    expect(onPlace).toHaveBeenCalledWith({ b: { x: x + 60, y: expect.any(Number) } })
+
+    // A click without a move keeps nothing.
+    onPlace.mockClear()
+    fireEvent.pointerDown(part, { button: 0, clientX: 10, clientY: 10 })
+    fireEvent.pointerUp(part)
+    expect(onPlace).not.toHaveBeenCalled()
+
+    rerender(<FlowDiagram input={{ ...input, placed: { b: { x: 500, y: 20 } } }} onPlace={onPlace} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Reset layout' }))
+    expect(onPlace).toHaveBeenCalledWith(null)
+  })
+
+  test('without onPlace the drawing is fixed', () => {
+    const input = { parts: [{ id: 'a', name: 'a', does: '' }], flows: [], placed: { a: { x: 50, y: 50 } } }
+    const { container } = render(<FlowDiagram input={input} />)
+    expect(container.querySelector('.part')!.classList.contains('nodrag')).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Reset layout' })).toBeNull()
   })
 
   test('a sequence step anchored to code opens it; one without an anchor does nothing', () => {

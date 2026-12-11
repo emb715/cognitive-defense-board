@@ -105,4 +105,11 @@ describe('diagram cards a person makes', () => {
     assert.equal((card('pie') as { diagram?: string }).diagram, undefined)
     assert.equal((card('flow') as { by?: string }).by, 'you')
   })
+
+  test("a card keeps where its drawing's parts were dragged, cleaned", () => {
+    const card = (placed: unknown) => (sanitizeItem({ kind: 'card', title: 'Flow', body: 'A -> B', by: 'you', diagram: 'flow', placed, x: 0, y: 0, w: 400, h: 300 }) as { placed?: unknown }).placed
+    assert.deepEqual(card({ a: { x: 10.4, y: -5 }, b: 'nope', '': { x: 1, y: 1 }, c: { x: 1e9, y: 'x' } }), { a: { x: 10, y: 0 }, c: { x: 20000, y: 0 } })
+    assert.equal(card(null), undefined, 'null takes the layout back')
+    assert.equal(card(['a']), undefined)
+  })
 })

@@ -1,6 +1,6 @@
 import { DIAGRAM_CARDS, parseDiagramCard, type ParsedDiagram } from '../../core/src/diagrams.ts'
 import { useEffect, useRef } from 'react'
-import type { DiagramKind, Item } from '../../core/src/types.ts'
+import type { DiagramKind, Item, Placed } from '../../core/src/types.ts'
 import type { CitationInfo } from './api.ts'
 import { ThreatModel } from './context-diagrams.tsx'
 import { DataModel, FlowDiagram, OptionsMatrices, RiskMatrix, SequenceDiagram, StateDiagram } from './diagrams.tsx'
@@ -37,10 +37,10 @@ export const drawsDiagram = (item: Item) => item.kind === 'card' && Boolean(item
 const none = () => {}
 const NO_CITES: Record<string, CitationInfo> = {}
 
-function Drawing({ parsed, card, go }: { parsed: ParsedDiagram; card: Card; go: (id: string) => void }) {
+function Drawing({ parsed, card, go, place }: { parsed: ParsedDiagram; card: Card; go: (id: string) => void; place?: (id: string, placed: Placed | null) => void }) {
   switch (parsed.kind) {
     case 'flow':
-      return <FlowDiagram input={parsed.value} />
+      return <FlowDiagram input={{ ...parsed.value, placed: card.placed }} onPlace={place && (placed => place(card.id, placed))} />
     case 'sequence':
       return <SequenceDiagram body="" steps={parsed.value.steps} evidence={[]} citations={NO_CITES} open={none} />
     case 'lifecycle':
@@ -88,7 +88,7 @@ export function FormatHelp({ kind }: { kind: DiagramKind }) {
 }
 
 /** A diagram card's body: its drawing, or its text and the format it should follow when nothing in it reads. */
-export function DiagramCardBody({ card, go }: { card: Card; go: (id: string) => void }) {
+export function DiagramCardBody({ card, go, place }: { card: Card; go: (id: string) => void; place?: (id: string, placed: Placed | null) => void }) {
   const kind = card.diagram!
   const parsed = parseDiagramCard(kind, card.body)
   if (!parsed) {
@@ -102,7 +102,7 @@ export function DiagramCardBody({ card, go }: { card: Card; go: (id: string) => 
   const skipped = parsed.skipped
   return (
     <div className="card-body card-figure scroll-body">
-      <Drawing parsed={parsed} card={card} go={go} />
+      <Drawing parsed={parsed} card={card} go={go} place={place} />
       <Caption parsed={parsed} />
       {skipped.length > 0 && (
         <p className="diagram-hint" role="status" title={skipped.join('\n')}>

@@ -408,6 +408,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
         if (draft?.id === id) void commitDraft(draft, fields)
         else void apply([{ op: 'patch', id, fields }], { label: 'Edited' })
       },
+      place: (id, placed) => void apply([{ op: 'patch', id, fields: { placed } }], { label: placed ? 'Moved a part' : 'Reset a drawing' }),
       resize: (id, box) => {
         if (draft?.id === id) setDraft({ ...draft, ...box } as Item)
         else void apply([{ op: 'patch', id, fields: box }], { label: 'Resized' })

@@ -4,9 +4,14 @@
  * markup, no escaping; each renderer draws these shapes its own way.
  */
 import type { ThreatInput } from './context-diagrams.ts'
-import type { DiagramKind } from './types.ts'
+import type { DiagramKind, Placed } from './types.ts'
 
-export type FlowInput = { parts: Array<{ id: string; name: string; does: string }>; flows: Array<{ from: string; to: string; label: string }> }
+export type FlowInput = {
+  parts: Array<{ id: string; name: string; does: string }>
+  flows: Array<{ from: string; to: string; label: string }>
+  /** Parts you dragged by hand; the rest keep their place by flow. */
+  placed?: Placed
+}
 export type FlowLayout = {
   width: number
   height: number
@@ -69,8 +74,12 @@ export function layoutFlow(d: FlowInput): FlowLayout {
     const offset = ((tallest - col.length) * (H + GY)) / 2
     col.forEach((id, r) => pos.set(id, { x: 20 + c * (W + GX), y: 20 + offset + r * (H + GY) }))
   })
-  const width = 40 + columns.length * W + Math.max(0, columns.length - 1) * GX
-  const height = 40 + tallest * H + Math.max(0, tallest - 1) * GY + 30
+  for (const [id, at] of Object.entries(d.placed ?? {})) if (pos.has(id)) pos.set(id, { x: Math.max(0, at.x), y: Math.max(0, at.y) })
+  // The drawing grows to hold a part dragged past its edge (the extra 30 below leaves room for loops back).
+  const placedRight = Math.max(0, ...[...pos.values()].map(p => p.x + W + 20))
+  const placedBottom = Math.max(0, ...[...pos.values()].map(p => p.y + H + 50))
+  const width = Math.max(40 + columns.length * W + Math.max(0, columns.length - 1) * GX, placedRight)
+  const height = Math.max(40 + tallest * H + Math.max(0, tallest - 1) * GY + 30, placedBottom)
   const edges: FlowLayout['edges'] = []
   d.flows.forEach((f, i) => {
     const a = pos.get(f.from)

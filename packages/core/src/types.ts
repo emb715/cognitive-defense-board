@@ -58,7 +58,12 @@ export type CardItem = Box & {
   status?: DefenseStatus
   /** A diagram drawn from this card's body alone (see `parseDiagramCard`), not from the cards beside it. */
   diagram?: DiagramKind
+  /** Where you dragged the parts of the diagram this card draws, by part id, in the drawing's own units. */
+  placed?: Placed
 }
+
+/** Hand-placed positions of a drawing's parts; parts left out keep their automatic place. */
+export type Placed = Record<string, { x: number; y: number }>
 
 /** Work in progress on a note: an agent is on it, finished, or failed. Never an undo step. */
 export type Progress = { state: 'working' | 'done' | 'failed'; detail?: string; at: number }

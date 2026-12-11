@@ -1,4 +1,4 @@
-import { CARD_ROLES, DEFENSE_STATUSES, DIAGRAM_KINDS, LIMITS, NOTE_COLORS, type CardRole, type DefenseStatus, type DiagramKind, type ItemData, type NoteColor, type Progress } from './types.ts'
+import { CARD_ROLES, DEFENSE_STATUSES, DIAGRAM_KINDS, LIMITS, NOTE_COLORS, type CardRole, type DefenseStatus, type DiagramKind, type ItemData, type NoteColor, type Placed, type Progress } from './types.ts'
 
 export class InvalidChange extends Error {}
 
@@ -35,6 +35,18 @@ const progress = (value: unknown): Progress | undefined => {
   const p = value as Record<string, unknown>
   if (p.state !== 'working' && p.state !== 'done' && p.state !== 'failed') return undefined
   return { state: p.state, detail: optional(p.detail, 200), at: num(p.at, Date.now(), 0, 1e15) }
+}
+
+/** Hand-placed diagram parts: up to 80, short ids, positions inside a generous drawing. */
+const placedParts = (value: unknown): Placed | undefined => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const out: Placed = {}
+  for (const [id, at] of Object.entries(value as Record<string, unknown>).slice(0, 80)) {
+    if (!id || id.length > 200 || !at || typeof at !== 'object') continue
+    const p = at as Record<string, unknown>
+    out[id] = { x: Math.round(num(p.x, 0, 0, 20000)), y: Math.round(num(p.y, 0, 0, 20000)) }
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 export const NOTE_SIZE = { w: 200, h: 120 }
@@ -98,7 +110,8 @@ export function sanitizeItem(raw: Record<string, unknown>): ItemData {
         evidence: evidenceIds(raw.evidence),
         area: optional(raw.area, 120),
         status: DEFENSE_STATUSES.includes(raw.status as DefenseStatus) ? (raw.status as DefenseStatus) : undefined,
-        diagram: DIAGRAM_KINDS.includes(raw.diagram as DiagramKind) ? (raw.diagram as DiagramKind) : undefined
+        diagram: DIAGRAM_KINDS.includes(raw.diagram as DiagramKind) ? (raw.diagram as DiagramKind) : undefined,
+        placed: placedParts(raw.placed)
       }
     case 'stroke': {
       const points = Array.isArray(raw.points) ? raw.points.slice(0, 4000).map(p => num(p, 0)) : []

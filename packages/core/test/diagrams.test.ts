@@ -15,6 +15,16 @@ describe('diagram geometry', () => {
     assert.equal(l.width, 40 + xs.length * l.box.w + (xs.length - 1) * 110, 'width counts only columns that hold a part')
   })
 
+  test('a part dragged by hand keeps its spot, its arrows follow, and the drawing grows to hold it', () => {
+    const input = { parts: ['a', 'b'].map(id => ({ id, name: id, does: '' })), flows: [{ from: 'a', to: 'b', label: '' }] }
+    const auto = layoutFlow(input)
+    const moved = layoutFlow({ ...input, placed: { b: { x: 900, y: 400 }, gone: { x: 1, y: 1 } } })
+    assert.deepEqual(moved.nodes.find(n => n.id === 'b'), { ...auto.nodes.find(n => n.id === 'b')!, x: 900, y: 400 })
+    assert.deepEqual(moved.nodes.find(n => n.id === 'a'), auto.nodes.find(n => n.id === 'a'), 'the other part stays put')
+    assert.match(moved.edges[0]!.path, /, 894 439$/, 'the arrow ends at the moved part')
+    assert.ok(moved.width >= 900 + moved.box.w && moved.height >= 400 + moved.box.h)
+  })
+
   test('a sequence card body reads back into steps and lays out one row each', () => {
     const { trigger, steps } = parseSequence('Starts when: tick\n1. Loop → Host: date (server/app/main.rs:241)\n2. Host → Host: dispatch (server/host/admin.rs, line not found)\nnot a step')
     assert.equal(trigger, 'tick')

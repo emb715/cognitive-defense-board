@@ -28,7 +28,8 @@
  *                  .term (a glossary term in card text, its meaning on hover), .glossary-list (the glossary card),
  *                  .tour-bar (the guided tour's place and controls; the board dims around the stop),
  *                  .filter-bar (narrow the board to an area or kind; the rest dims), .card-short and
- *                  .card-fold (a long card shown short, and the way to open or close it),
+ *                  .card-fold (a long card shown short, and the way to open or close it; also a card's other
+ *                  quiet text actions, like resetting a drawing's layout),
  *                  .comment-badge (an item's comment count on the board), .thread and .comment (a comment
  *                  thread in the Comments tab), .comment-composer (writing one), .comment-focus (which item),
  *                  .comment-pin (a thread pinned to a spot on the board; .pin-layer holds them over the canvas,
@@ -240,6 +241,10 @@ textarea.field { resize: vertical; min-height: 120px; line-height: 1.5; }
 .diagram .part rect, .sequence .actor rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
 .diagram .part-name { font-size: 14px; font-weight: 600; fill: var(--ink); }
 .diagram .part-does { font-size: 12px; fill: var(--ink-2); }
+.diagram[data-movable] .part { cursor: grab; }
+.diagram[data-movable] .part[data-dragging] { cursor: grabbing; }
+.diagram[data-movable] .part[data-dragging] rect { stroke: var(--accent); }
+.card-figure > .card-fold { margin: 0; }
 .diagram .flow { fill: none; stroke: var(--ink-3); stroke-width: 1.6; }
 .diagram .arrowhead, .sequence .arrowhead { fill: var(--ink-3); }
 .diagram .badge circle { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
