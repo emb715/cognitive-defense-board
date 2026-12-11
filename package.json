@@ -15,7 +15,8 @@
     "kitchensink": "node --no-warnings packages/core/src/cli.ts kitchensink",
     "mcpb": "npm run pack -w @cdb/mcpb && npm run smoke -w @cdb/mcpb",
     "site": "node site/build.ts --serve",
-    "site:build": "node site/build.ts"
+    "site:build": "node site/build.ts",
+    "site:deploy": "node site/build.ts && cd site && vercel deploy --prod"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "^5.3.1",

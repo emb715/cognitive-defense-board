@@ -110,7 +110,12 @@ The videos and these docs are published together by the docs site ([site/](../si
 
 ```bash
 npm run site                                 # builds site/dist and serves it on http://localhost:4350
+npm run site:deploy                          # builds it and publishes it to https://cognitive-defense-board.vercel.app
 ```
+
+The site goes up already built (`site/vercel.json`, `site/.vercelignore`), with the videos from `demo-video/`
+in it, so publish from a checkout that has them. The first deploy on a new computer asks to link the
+Vercel project: `cd site && vercel link --project cognitive-defense-board`.
 
 To add a video, record and cut it, upload it to the demo release
 (`gh release upload demo <file> --clobber`), and add an entry to `videos` in `site/content.json`: `id`,

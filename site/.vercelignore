@@ -1,0 +1,4 @@
+# Only the built site goes up: npm run site:deploy builds it first.
+/*
+!/dist
+!/vercel.json
