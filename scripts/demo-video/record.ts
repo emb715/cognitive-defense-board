@@ -50,7 +50,7 @@ const OVERLAY = `
       #demo-caption { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 2147483647;
         max-width: 1000px; padding: 12px 22px; border-radius: 12px; background: rgba(12,13,16,.88); color: #fff;
         font: 600 22px/1.35 ui-sans-serif, system-ui, -apple-system, sans-serif; text-align: center;
-        box-shadow: 0 8px 30px rgba(0,0,0,.35); pointer-events: none; transition: opacity .25s; }
+        box-shadow: 0 8px 30px rgba(0,0,0,.35); pointer-events: none; transition: opacity .25s, bottom .2s; }
       #demo-caption:empty { opacity: 0; }
       #demo-cursor { position: fixed; z-index: 2147483646; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
         background: rgba(255,214,77,.35); border: 2px solid rgba(255,214,77,.95); pointer-events: none; transition: transform .12s; }
@@ -63,7 +63,20 @@ const OVERLAY = `
     addEventListener('mousemove', e => { cursor.style.left = e.clientX + 'px'; cursor.style.top = e.clientY + 'px' }, true)
     addEventListener('mousedown', () => cursor.classList.add('down'), true)
     addEventListener('mouseup', () => cursor.classList.remove('down'), true)
-    window.__caption = text => { caption.innerHTML = text }
+    window.__caption = text => { caption.innerHTML = text; place() }
+    // Keep the caption clear of the app's floating bars (the tour's controls, the board tools): when one
+    // sits under it, the caption rises above it.
+    const place = () => {
+      const box = caption.getBoundingClientRect()
+      let lift = 28
+      for (const el of document.querySelectorAll('.bar[data-floating], .tour-bar, [role="toolbar"]')) {
+        const r = el.getBoundingClientRect()
+        if (!r.width || r.top < innerHeight - 200 || r.right < box.left || r.left > box.right) continue
+        lift = Math.max(lift, innerHeight - r.top + 14)
+      }
+      caption.style.bottom = lift + 'px'
+    }
+    setInterval(place, 150)
   }
   if (document.body) install(); else addEventListener('DOMContentLoaded', install)
 })()`

@@ -49,7 +49,7 @@ const NARRATION: Array<{ scene: string; cues: Array<[at: number, line: string]> 
     cues: [
       [0, 'Test yourself, and the board’s answers hide. Answer as you would at a whiteboard: you’re graded on reasons, not recall.'],
       [8.6, 'A vague answer gets a sharper follow-up.'],
-      [24.2, 'Each grade says what you covered, and what you missed.']
+      [22.2, 'Each grade says what you covered, and what you missed.']
     ]
   },
   {
