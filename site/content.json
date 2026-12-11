@@ -84,12 +84,6 @@
       "title": "Claude Desktop extension",
       "file": "docs/desktop-extension.md",
       "group": "Use it from Claude"
-    },
-    {
-      "slug": "demo-video",
-      "title": "Making demo videos",
-      "file": "docs/demo-video.md",
-      "group": "Contributing"
     }
   ],
   "story": [

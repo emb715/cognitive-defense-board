@@ -254,9 +254,9 @@ for (const v of media) {
 const groups = [...new Set(content.docs.map(d => d.group))]
 for (const doc of content.docs) {
   const { html, headings } = render(doc)
-  const sidebar = groups.map(g => `<div class="doc-group"><h4>${esc(g)}</h4>${content.docs
+  const sidebar = groups.map(g => `<div class="doc-group"><p class="doc-group-label">${esc(g)}</p>${content.docs
     .filter(d => d.group === g)
-    .map(d => `<a class="doc-link${d === doc ? ' is-active' : ''}" href="/docs/${d.slug}.html">${esc(d.title)}</a>`)
+    .map(d => `<a class="doc-link${d === doc ? ' is-active' : ''}"${d === doc ? ' aria-current="page"' : ''} href="/docs/${d.slug}.html">${esc(d.title)}</a>`)
     .join('')}</div>`).join('')
   const toc = headings.filter(h => h.depth === 2)
   const index = content.docs.indexOf(doc)
@@ -264,7 +264,17 @@ for (const doc of content.docs) {
   const next = content.docs[index + 1]
   writeFileSync(join(DIST, 'docs', `${doc.slug}.html`), page(`${doc.title} · ${content.name}`, 'docs', `
 <main class="doc">
-  <nav class="doc-nav" aria-label="Docs">${sidebar}<div class="doc-group"><h4>Videos</h4><a class="doc-link" href="/videos/">All videos</a></div></nav>
+  <nav class="doc-nav" aria-label="Docs">
+    ${sidebar}
+    <a class="doc-video" href="/videos/${featured.id}.html">
+      <div class="thumb">${thumb(featured)}<span class="thumb-play">${icon.play}</span></div>
+      <span>Watch the tour${featured.length ? ` <em>${featured.length}</em>` : ''}</span>
+    </a>
+    <div class="doc-out">
+      <a href="/videos/">All videos ${icon.arrow}</a>
+      <a href="${content.repo}" target="_blank" rel="noreferrer">GitHub ${icon.arrow}</a>
+    </div>
+  </nav>
   <article class="prose">
     <p class="kicker doc-kicker">${esc(doc.group)} · ${Math.max(1, Math.round(html.replace(/<[^>]+>/g, ' ').split(/\s+/).length / 230))} min read</p>
     ${html}
