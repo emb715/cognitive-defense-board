@@ -93,7 +93,7 @@ export function DiagramCardBody({ card, go }: { card: Card; go: (id: string) => 
   const parsed = parseDiagramCard(kind, card.body)
   if (!parsed) {
     return (
-      <div className="card-body nowheel">
+      <div className="card-body scroll-body">
         {card.body || <span className="diagram-hint">Empty.</span>}
         <p className="diagram-hint" role="status">Nothing to draw yet. <Hint kind={kind} /></p>
       </div>
@@ -101,7 +101,7 @@ export function DiagramCardBody({ card, go }: { card: Card; go: (id: string) => 
   }
   const skipped = parsed.skipped
   return (
-    <div className="card-body card-figure nowheel">
+    <div className="card-body card-figure scroll-body">
       <Drawing parsed={parsed} card={card} go={go} />
       <Caption parsed={parsed} />
       {skipped.length > 0 && (

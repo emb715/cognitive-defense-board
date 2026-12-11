@@ -286,63 +286,63 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
         ) : item.diagram ? (
           <DiagramCardBody card={item} go={focus} />
         ) : item.role === 'diff' ? (
-          <div className="card-body card-figure nowheel">
+          <div className="card-body card-figure scroll-body">
             <DiffView body={item.body} />
           </div>
         ) : item.role === 'glossary' ? (
-          <div className="card-body nowheel">
+          <div className="card-body scroll-body">
             <GlossaryList terms={parseGlossary(item.body)} />
           </div>
         ) : contextFor(id) ? (
-          <div className="card-body card-figure nowheel">
+          <div className="card-body card-figure scroll-body">
             <ContextDiagram input={contextFor(id)!} />
             <p className="figure-text">
               <Glossed text={contextFor(id)!.summary} terms={glossary} />
             </p>
           </div>
         ) : threatFor(id)?.length ? (
-          <div className="card-body card-figure nowheel">
+          <div className="card-body card-figure scroll-body">
             <ThreatModel inputs={threatFor(id)!} go={focus} />
             <p className="figure-text">{item.body}</p>
           </div>
         ) : timelineFor(id) ? (
-          <div className="card-body card-figure nowheel">
+          <div className="card-body card-figure scroll-body">
             <TimelineStrip episodes={timelineFor(id)!} go={focus} />
             <p className="figure-text">{item.body}</p>
           </div>
         ) : optionsFor(id) ? (
-          <div className="card-body card-figure nowheel">
+          <div className="card-body card-figure scroll-body">
             <OptionsMatrices decisions={optionsFor(id)!} go={focus} />
             <p className="figure-text">{item.body}</p>
           </div>
         ) : risksFor(id) ? (
-          <div className="card-body card-figure nowheel">
+          <div className="card-body card-figure scroll-body">
             <RiskMatrix risks={risksFor(id)!} go={focus} />
             <p className="figure-text">{item.body}</p>
           </div>
         ) : impactFor(id) ? (
-          <div className="card-body card-figure nowheel">
+          <div className="card-body card-figure scroll-body">
             <ImpactGraph {...impactFor(id)!} go={focus} offer={offerArea} />
             <p className="figure-text">{item.body}</p>
           </div>
         ) : dataModelFor(id) ? (
-          <div className="card-body card-figure nowheel">
+          <div className="card-body card-figure scroll-body">
             <DataModel entities={dataModelFor(id)!} go={focus} />
             <p className="figure-text">{item.body}</p>
           </div>
         ) : item.role === 'lifecycle' ? (
           // A lifecycle is drawn as a state diagram; its text is what the drawing is read from.
-          <div className="card-body card-figure nowheel">
+          <div className="card-body card-figure scroll-body">
             <StateDiagram body={item.body} evidence={item.evidence ?? []} citations={citations} open={openCitation} />
           </div>
         ) : heatFor(id) ? (
-          <div className="card-body card-figure nowheel">
+          <div className="card-body card-figure scroll-body">
             <HeatMap tiles={heatFor(id)!} go={focus} offer={offerArea} />
             <p className="figure-text">{item.body}</p>
           </div>
         ) : item.role === 'sequence' || diagramFor(id) ? (
           // A walk-through or "How it works" is drawn; its text (the trigger, the summary) reads under the drawing.
-          <div className="card-body card-figure nowheel">
+          <div className="card-body card-figure scroll-body">
             {item.role === 'sequence' ? (
               <SequenceDiagram body={item.body} evidence={item.evidence ?? []} citations={citations} open={openCitation} />
             ) : (
@@ -360,7 +360,7 @@ export function CardNode({ id, data, selected }: NodeProps<ItemNode>) {
             </div>
           </div>
         ) : (
-          <div className="card-body nowheel">
+          <div className="card-body scroll-body">
             <Glossed text={item.body} terms={glossary} />
           </div>
         )}

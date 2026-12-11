@@ -32,6 +32,7 @@ import { NodeActionsContext, nodeTypes, type ItemNode, type NodeActions } from '
 import { PinLayer } from './pins.tsx'
 import type { Point } from '../../core/src/comments.ts'
 import { tourStops } from './tour.ts'
+import { routeWheel } from './wheel.ts'
 import { TourBar } from './TourBar.tsx'
 import { FilterBar } from './FilterBar.tsx'
 import { areasOf, filterMatches, foldable, isFiltering, kindsOf, loadExpanded, saveExpanded, stepMatch, type BoardFilter } from './scan.ts'
@@ -134,6 +135,14 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
   nodesRef.current = nodes
   const clipboard = useRef<Item[]>([])
   const wrapper = useRef<HTMLDivElement>(null)
+
+  // Over a card, the wheel scrolls the card only when it has somewhere to scroll; else the board pans or zooms.
+  useEffect(() => {
+    const el = wrapper.current
+    if (!el) return
+    el.addEventListener('wheel', routeWheel, { capture: true, passive: true })
+    return () => el.removeEventListener('wheel', routeWheel, { capture: true })
+  }, [])
 
   /** A selection asked for before the board came back with the items in it (new, pasted). */
   const wantSelected = useRef<Set<string> | null>(null)
