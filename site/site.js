@@ -38,3 +38,24 @@ if (links.length) {
     if (h) observer.observe(h)
   }
 }
+
+// Chapters on a watch page jump the player to their time.
+for (const button of document.querySelectorAll('[data-seek]')) {
+  button.addEventListener('click', () => {
+    const video = document.querySelector('.player video')
+    video.currentTime = Number(button.dataset.seek)
+    video.play().catch(() => {})
+    video.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  })
+}
+
+// Sections fade in as they reach the screen.
+const revealer = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue
+    e.target.classList.add('is-in')
+    revealer.unobserve(e.target)
+  }
+}, { rootMargin: '0px 0px -12% 0px' })
+for (const el of document.querySelectorAll('[data-reveal]')) revealer.observe(el)
+

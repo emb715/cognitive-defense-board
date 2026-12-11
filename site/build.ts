@@ -9,7 +9,8 @@
  * and their length; otherwise the page plays them from the GitHub release (videoBase).
  */
 import { execFileSync } from 'node:child_process'
-import { home, type StoryChapter } from './home.ts'
+import { FAVICON_SVG, logoSvg } from '../packages/core/src/design/logo.ts'
+import { home, marked, type StoryChapter } from './home.ts'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, extname, join, normalize, relative, resolve } from 'node:path'
@@ -32,6 +33,7 @@ mkdirSync(join(DIST, 'media'), { recursive: true })
 mkdirSync(join(DIST, 'docs'), { recursive: true })
 mkdirSync(join(DIST, 'videos'), { recursive: true })
 writeFileSync(join(DIST, 'tokens.css'), TOKENS_CSS) // the same tokens as the app
+writeFileSync(join(DIST, 'favicon.svg'), FAVICON_SVG)
 copyFileSync(join(SITE, 'style.css'), join(DIST, 'style.css'))
 copyFileSync(join(SITE, 'site.js'), join(DIST, 'site.js'))
 copyFileSync(join(SITE, 'home.js'), join(DIST, 'home.js'))
@@ -109,7 +111,7 @@ const icon = {
   play: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M4 2.8v10.4a.6.6 0 0 0 .9.5l8.3-5.2a.6.6 0 0 0 0-1L4.9 2.3a.6.6 0 0 0-.9.5Z"/></svg>',
   arrow: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M3 8h10M9 4l4 4-4 4"/></svg>',
   github: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0a8 8 0 0 0-2.5 15.6c.4 0 .5-.2.5-.4v-1.5c-2.2.5-2.7-1-2.7-1-.4-.9-.9-1.2-.9-1.2-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.3 1.9.9 2.4.7 0-.5.3-.9.5-1.1-1.8-.2-3.6-.9-3.6-4 0-.9.3-1.6.8-2.1-.1-.2-.4-1 .1-2.1 0 0 .7-.2 2.2.8a7.4 7.4 0 0 1 4 0c1.5-1 2.2-.8 2.2-.8.4 1.1.2 1.9.1 2.1.5.6.8 1.3.8 2.1 0 3.1-1.9 3.7-3.6 3.9.3.3.5.8.5 1.5v2.2c0 .2.1.5.6.4A8 8 0 0 0 8 0Z"/></svg>',
-  logo: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 15.5 10.5 12 13 14.5 17 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  logo: logoSvg(22)
 }
 
 function page(title: string, active: 'home' | 'videos' | 'docs', body: string, description = content.tagline) {
@@ -121,6 +123,7 @@ function page(title: string, active: 'home' | 'videos' | 'docs', body: string, d
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/tokens.css">
 <link rel="preload" href="/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
@@ -192,37 +195,57 @@ writeFileSync(join(DIST, 'index.html'), page(content.name, 'home', home({
 })))
 
 // ---- Videos.
+const clipCard = (v: Media, i: number) => `<a class="clip-card" href="/videos/${v.id}.html" data-reveal style="--i:${i % 3}">
+  <div class="thumb" data-preview="${esc(v.src)}">${thumb(v)}${v.length ? `<span class="thumb-length">${v.length}</span>` : ''}<span class="thumb-play">${icon.play}</span></div>
+  <span class="clip-n">${String(i + 1).padStart(2, '0')}${v.tag ? ` · ${esc(v.tag)}` : ''}</span>
+  <h3>${esc(v.title)}</h3>
+  <p>${esc(v.summary)}</p>
+</a>`
+
 writeFileSync(join(DIST, 'videos', 'index.html'), page(`Videos · ${content.name}`, 'videos', `
-<main class="section section-top">
-  <div class="section-head">
-    <span class="eyebrow">Videos</span>
-    <h2>See it work</h2>
-    <p>Recorded from real runs, with real model calls, on a demo repository.</p>
-  </div>
-  <div class="video-grid">${media.map(card).join('\n')}</div>
+<main class="vids">
+  <header class="page-head" data-reveal>
+    <p class="kicker">Videos</p>
+    <h1>See it <span class="serif">work.</span></h1>
+    <p>Recorded from real runs, with real model calls, on a made-up repository. Voice by a local model.</p>
+  </header>
+  <a class="vids-feature" href="/videos/${featured.id}.html" data-reveal>
+    <div class="thumb" data-preview="${esc(featured.src)}">${thumb(featured)}<span class="thumb-play">${icon.play}</span></div>
+    <div class="vids-feature-body">
+      <span class="clip-n">The tour${featured.length ? ` · ${featured.length}` : ''}</span>
+      <h2>${esc(featured.title)}</h2>
+      <p>${esc(featured.summary)}</p>
+      <span class="button button-primary">${icon.play} Watch</span>
+    </div>
+  </a>
+  <h2 class="kicker vids-label">Each part, in under a minute</h2>
+  <div class="vids-grid">${clips.map(clipCard).join('\n')}</div>
 </main>`))
 
 for (const v of media) {
   const others = media.filter(o => o !== v)
   const doc = docHref(v.doc)
+  const chapters = v.featured ? content.story : []
+  const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
   writeFileSync(join(DIST, 'videos', `${v.id}.html`), page(`${v.title} · ${content.name}`, 'videos', `
 <main class="watch">
   <div class="watch-main">
     <a class="back" href="/videos/">← All videos</a>
     ${player(v)}
     <div class="watch-meta">
-      ${v.tag ? `<span class="pill">${esc(v.tag)}</span>` : ''}
+      <p class="kicker">${esc(v.tag ?? 'The tour')}${v.length ? ` · ${v.length}` : ''}</p>
       <h1>${esc(v.title)}</h1>
       <p>${esc(v.summary)}</p>
-      <div class="hero-actions">
+      <div class="watch-actions">
         ${doc ? `<a class="button" href="${doc}">Read about it ${icon.arrow}</a>` : ''}
         <a class="button button-ghost" href="${esc(v.src)}" download>Download</a>
       </div>
     </div>
   </div>
-  <aside class="watch-next">
-    <h2 class="eyebrow">More videos</h2>
-    ${others.map(o => `<a class="next-item" href="/videos/${o.id}.html"><div class="thumb">${thumb(o)}${o.length ? `<span class="thumb-length">${o.length}</span>` : ''}</div><div><h3>${esc(o.title)}</h3><p>${esc(o.tag ?? 'Tour')}</p></div></a>`).join('\n')}
+  <aside class="watch-side">
+    ${chapters.length ? `<h2 class="kicker">Chapters</h2><ol class="chapters">${chapters.map(c => `<li><button type="button" data-seek="${c.at}"><span>${fmt(c.at)}</span>${esc(c.title)}</button></li>`).join('')}</ol>` : ''}
+    <h2 class="kicker">More videos</h2>
+    ${others.map(o => `<a class="next-item" href="/videos/${o.id}.html"><div class="thumb">${thumb(o)}${o.length ? `<span class="thumb-length">${o.length}</span>` : ''}</div><div><h3>${esc(o.title)}</h3><p>${esc(o.tag ?? 'The tour')}</p></div></a>`).join('\n')}
   </aside>
 </main>`, v.summary))
 }
@@ -243,6 +266,7 @@ for (const doc of content.docs) {
 <main class="doc">
   <nav class="doc-nav" aria-label="Docs">${sidebar}<div class="doc-group"><h4>Videos</h4><a class="doc-link" href="/videos/">All videos</a></div></nav>
   <article class="prose">
+    <p class="kicker doc-kicker">${esc(doc.group)} · ${Math.max(1, Math.round(html.replace(/<[^>]+>/g, ' ').split(/\s+/).length / 230))} min read</p>
     ${html}
     <div class="doc-pager">
       ${prev ? `<a class="pager" href="/docs/${prev.slug}.html"><span>Previous</span>${esc(prev.title)}</a>` : '<span></span>'}
@@ -259,7 +283,7 @@ console.log(`site/dist: ${media.length} videos (${media.filter(v => v.image).len
 
 // ---- A small static server, for looking at it.
 if (process.argv.includes('--serve')) {
-  const types: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.jpg': 'image/jpeg', '.png': 'image/png', '.mp4': 'video/mp4', '.svg': 'image/svg+xml' }
+  const types: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.jpg': 'image/jpeg', '.png': 'image/png', '.mp4': 'video/mp4', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
   const port = Number(process.env.PORT ?? 4350)
   createServer((req, res) => {
     let path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname)

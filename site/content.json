@@ -1,7 +1,7 @@
 {
   "name": "Cognitive Defense Board",
   "tagline": "Explain and defend a change you shipped, with the code closed.",
-  "intro": "A local whiteboard that turns a finished change, its commits, PRs, reviews and AI sessions, into a board you can read in minutes. Every card cites its evidence. When you want, it tests you on it like a tough reviewer.",
+  "intro": "A local whiteboard that turns a **finished change**, its commits, PRs, reviews and AI sessions, into a board you can **read in minutes**. Every card **cites its evidence**. When you want, it tests you on it like a **tough reviewer**.",
   "repo": "https://github.com/emb715/cognitive-defense-board",
   "videoBase": "https://github.com/emb715/cognitive-defense-board/releases/download/demo",
   "videos": [

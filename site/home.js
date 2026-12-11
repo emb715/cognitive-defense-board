@@ -1,16 +1,6 @@
 // The home page: a small working board, a tour video that follows the scroll, and reveals.
 const stillMotion = matchMedia('(prefers-stillMotion-motion: reduce)').matches
 
-// ---- Reveal on scroll.
-const revealer = new IntersectionObserver(entries => {
-  for (const e of entries) {
-    if (!e.isIntersecting) continue
-    e.target.classList.add('is-in')
-    revealer.unobserve(e.target)
-  }
-}, { rootMargin: '0px 0px -12% 0px' })
-for (const el of document.querySelectorAll('[data-reveal]')) revealer.observe(el)
-
 // ---- The live board.
 const board = document.querySelector('[data-live-board]')
 if (board) liveBoard(board)

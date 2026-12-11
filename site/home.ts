@@ -65,6 +65,9 @@ export function drain(send: (event: Event) => void): number {
   }
 }
 
+/** `**words**` in the content become highlighted words. */
+export const marked = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, '<mark class="hl">$1</mark>')
+
 const cite = (key: string) => `<button class="lb-cite" type="button" data-source="${key}">${esc(SOURCES[key].label)}</button>`
 
 /** The live board: cards, the arrows between them, a test you can take. */
@@ -154,7 +157,7 @@ export function home(opts: {
     <div class="hero2-copy" data-reveal>
       <p class="hero2-kicker"><span class="dot-live"></span> Local-first · Claude-powered</p>
       <h1 class="hero2-title">Explain it.<br>Defend it.<br><span class="serif">With the code closed.</span></h1>
-      <p class="hero2-intro">${esc(opts.intro)}</p>
+      <p class="hero2-intro">${marked(opts.intro)}</p>
       <div class="hero2-actions">
         <a class="button button-primary" href="#story">${opts.play} Watch it work</a>
         <a class="button button-ghost" href="/docs/getting-started.html">Get started ${opts.arrow}</a>
@@ -190,7 +193,7 @@ export function home(opts: {
       <p>Short clips for whoever asks what this does.</p>
     </div>
     <div class="reel" tabindex="0" aria-label="Feature clips">
-      ${clips.map((v, i) => `<a class="reel-item" href="/videos/${v.id}.html" data-reveal style="--i:${i}">
+      ${clips.map((v, i) => `<a class="clip-card" href="/videos/${v.id}.html" data-reveal style="--i:${i}">
         <div class="thumb" data-preview="${esc(v.src)}">${v.image ? `<img src="${v.image}" alt="" loading="lazy">` : '<div class="thumb-blank"></div>'}${v.length ? `<span class="thumb-length">${v.length}</span>` : ''}</div>
         <span class="reel-n">0${i + 1}</span>
         <h3>${esc(v.title)}</h3>
