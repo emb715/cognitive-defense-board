@@ -6,6 +6,19 @@ A local whiteboard that turns a finished change (its commits, PRs, reviews and A
 board you can read in minutes, where every card cites its evidence. When you want, it tests you on
 it like a tough reviewer.
 
+## Watch it
+
+[![The whole tour: from a pull request to a board you can defend (2:48)](docs/media/demo-poster.jpg)](https://github.com/emb715/cognitive-defense-board/releases/download/demo/demo-full-voice.mp4)
+
+**[The whole tour](https://github.com/emb715/cognitive-defense-board/releases/download/demo/demo-full-voice.mp4)** (2:48), or one feature at a time:
+[Explain a change](https://github.com/emb715/cognitive-defense-board/releases/download/demo/clip-1-explain-a-change-voice.mp4) (0:31) ·
+[Read a big board](https://github.com/emb715/cognitive-defense-board/releases/download/demo/clip-2-read-a-big-board-voice.mp4) (0:49) ·
+[Test yourself](https://github.com/emb715/cognitive-defense-board/releases/download/demo/clip-3-test-yourself-voice.mp4) (0:52) ·
+[Comment and ask Claude](https://github.com/emb715/cognitive-defense-board/releases/download/demo/clip-4-comment-and-ask-claude-voice.mp4) (0:34) ·
+[Plan boards](https://github.com/emb715/cognitive-defense-board/releases/download/demo/clip-5-plan-boards-voice.mp4) (0:39).
+All are on the [demo release](https://github.com/emb715/cognitive-defense-board/releases/tag/demo), and on the
+docs site (`npm run site`).
+
 ## Try it in two minutes
 
 Needs Node 23.6+ and `git` (`gh` signed in for GitHub evidence; your Claude Code sign-in for model
@@ -92,6 +105,8 @@ For Claude Desktop, `npm run mcpb` builds a one-click extension. Details: [docs/
 - [Guide](docs/guide.md): every feature in detail
 - [MCP tools](docs/mcp.md) and [the Desktop extension](docs/desktop-extension.md)
 - [Overview page](docs/overview.html): a visual tour with a short tutorial
+- The docs site: `npm run site` builds these docs and the videos into one site at http://localhost:4350
+  ([site/](site/content.json); a new video or doc is one entry in `site/content.json`)
 - [Architecture](docs/m0-architecture.md) and [commit conventions](docs/commits.md)
 
 ## Develop
@@ -106,7 +121,8 @@ npm run typecheck
 
 `packages/core` holds the store, evidence adapters, explanation, readiness, agents and the HTTP
 and MCP servers; `packages/web` holds the canvas (React + xyflow), with styles following the map at
-the top of `packages/web/src/styles.css`. Commits follow Conventional Commits, checked by a hook
+the top of `packages/web/src/styles.css`. Colours, type and spacing come from one set of design tokens,
+`packages/core/src/design/tokens.ts`, shared by the app, the docs site and the exported pages. Commits follow Conventional Commits, checked by a hook
 that `npm install` turns on.
 
 Inspired by [hermes-whiteboard](https://github.com/Adolanium/hermes-whiteboard) (MIT).

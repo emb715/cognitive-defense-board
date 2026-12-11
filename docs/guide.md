@@ -11,6 +11,7 @@ Everything the board does, in detail. Start with the [README](../README.md) for 
 - [Planning boards and agents](#planning-boards-and-agents)
 - [Your own diagrams](#your-own-diagrams)
 - [Export](#export)
+- [Appearance](#appearance)
 - [Keyboard](#keyboard)
 - [When a model is called](#when-a-model-is-called)
 - [Safety](#safety)
@@ -172,6 +173,16 @@ the drawing follows; a hint shows the format if the text stops parsing.
 
 Markdown, CSV (one row per item; formula-looking cells are defused) or a self-contained HTML page
 (no scripts, citations as links, inferred cards labelled).
+
+## Appearance
+
+The palette button in the top bar sets how the app looks on this computer: **Theme** (System, Light
+or Dark), the **Board background** and the **Accent** colour used for selection, highlights, pins and
+the active tab. Each has presets and a colour wheel for any colour; **Reset to the defaults** goes back.
+Text on the board follows the theme, so pick a light background for Light and a dark one for Dark.
+
+The defaults are the design tokens in `packages/core/src/design/tokens.ts`, shared with the docs site
+and the exported pages.
 
 ## Keyboard
 

@@ -2,6 +2,7 @@ import { cardinalityEnds, layoutEntities, layoutFlow, layoutRiskMatrix, layoutSe
 import { layoutContext, layoutThreat, noCheck, type ContextInput } from '../context-diagrams.ts'
 import { splitTerms, type Term } from '../glossary.ts'
 import type { DiffRow } from './diffs.ts'
+import { TOKENS_CSS } from '../design/tokens.ts'
 import type { AnswerItem, AnswerKey, AnswerSection, Cited, Diagram, GlossaryView, LifecycleView, SequenceView, ThreatView } from './answers.ts'
 
 /**
@@ -673,10 +674,9 @@ export function toBriefMarkdown(input: AnswerKey): string {
 }
 
 const CSS = `
-:root { color-scheme: light dark; --ink: #1d1f24; --ink-2: #4a4f59; --ink-3: #7c828d; --paper: #f6f4ef; --surface: #fff; --surface-2: #f0eee9; --line: #dedad2; --accent: #2f5bd3; --ok: #2c7a4b; --warn: #a86b00; --bad: #b4362c; --add: #2c7a4b; --del: #b4362c; }
-@media (prefers-color-scheme: dark) { :root { --ink: #ecebe7; --ink-2: #b9b8b2; --ink-3: #8a8983; --paper: #1b1c1f; --surface: #26272b; --surface-2: #2f3035; --line: #3d3e44; --accent: #7c9cf5; --ok: #7fd3a0; --warn: #f0c070; --bad: #f08a80; --add: #7fd3a0; --del: #f08a80; } }
+${TOKENS_CSS}:root { --bad: var(--danger); --add: var(--ok); --del: var(--danger); }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 40px 24px 80px; font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--paper); }
+body { margin: 0; padding: 40px 24px 80px; font: 15px/1.55 var(--font); color: var(--ink); background: var(--paper); }
 main { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
 h1 { font-size: 32px; line-height: 1.15; margin: 4px 0 10px; }
 h2 { font-size: 21px; margin: 0; }
@@ -776,7 +776,7 @@ s { color: var(--ink-3); }
 .owner.unclear { background: var(--surface-2); color: var(--ink-3); }
 .quotes { display: flex; flex-direction: column; gap: 6px; }
 .quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--ink-3); background: var(--surface); border-radius: 0 8px 8px 0; font-size: 13px; color: var(--ink-2); }
-.quote.you { border-left-color: var(--ok); } .quote.Claude { border-left-color: #8a5cf6; } .quote.reviewer { border-left-color: var(--accent); }
+.quote.you { border-left-color: var(--ok); } .quote.Claude { border-left-color: var(--lane-claude); } .quote.reviewer { border-left-color: var(--accent); }
 .who { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); border-bottom: 2px solid var(--line); padding: 8px; }

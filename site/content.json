@@ -1,0 +1,70 @@
+{
+  "name": "Cognitive Defense Board",
+  "tagline": "Explain and defend a change you shipped, with the code closed.",
+  "intro": "A local whiteboard that turns a finished change, its commits, PRs, reviews and AI sessions, into a board you can read in minutes. Every card cites its evidence. When you want, it tests you on it like a tough reviewer.",
+  "repo": "https://github.com/emb715/cognitive-defense-board",
+  "videoBase": "https://github.com/emb715/cognitive-defense-board/releases/download/demo",
+  "videos": [
+    {
+      "id": "tour",
+      "title": "The whole tour",
+      "summary": "From a pull request to a board you can defend: explain, read, test yourself, comment, plan, and Claude Code.",
+      "file": "demo-full-voice.mp4",
+      "poster": 40,
+      "featured": true,
+      "doc": "guide"
+    },
+    {
+      "id": "explain-a-change",
+      "title": "Explain a change",
+      "summary": "Paste a PR link, a branch or a commit range. One model call turns the evidence into a board where every card cites its source.",
+      "file": "clip-1-explain-a-change-voice.mp4",
+      "poster": 22,
+      "tag": "Explain",
+      "doc": "guide#explain-a-change"
+    },
+    {
+      "id": "read-a-big-board",
+      "title": "Read a big board",
+      "summary": "Start with the Summary, walk the Tour, open diagrams drawn from the change, hover any source to see the code.",
+      "file": "clip-2-read-a-big-board-voice.mp4",
+      "poster": 30,
+      "tag": "Read",
+      "doc": "guide#reading-a-big-board"
+    },
+    {
+      "id": "test-yourself",
+      "title": "Test yourself",
+      "summary": "The board's answers hide. Answer as you would at a whiteboard, graded on reasons, not recall, then read the brief.",
+      "file": "clip-3-test-yourself-voice.mp4",
+      "poster": 30,
+      "tag": "Defend",
+      "doc": "guide#readiness-and-test-mode"
+    },
+    {
+      "id": "comment-and-ask-claude",
+      "title": "Comment and ask Claude",
+      "summary": "Drop a pin anywhere, mention @claude, and accept or skip the changes it suggests.",
+      "file": "clip-4-comment-and-ask-claude-voice.mp4",
+      "poster": 15,
+      "tag": "Collaborate",
+      "doc": "guide#comments-and-claude"
+    },
+    {
+      "id": "plan-boards",
+      "title": "Plan boards",
+      "summary": "Describe a plan and Claude lays it out as a route. The same board works from Claude Code and Claude Desktop.",
+      "file": "clip-5-plan-boards-voice.mp4",
+      "poster": 10,
+      "tag": "Plan",
+      "doc": "guide#planning-boards-and-agents"
+    }
+  ],
+  "docs": [
+    { "slug": "getting-started", "title": "Getting started", "file": "README.md", "group": "Start" },
+    { "slug": "guide", "title": "Guide", "file": "docs/guide.md", "group": "Start" },
+    { "slug": "mcp", "title": "Claude Code and MCP", "file": "docs/mcp.md", "group": "Use it from Claude" },
+    { "slug": "desktop-extension", "title": "Claude Desktop extension", "file": "docs/desktop-extension.md", "group": "Use it from Claude" },
+    { "slug": "demo-video", "title": "Making demo videos", "file": "docs/demo-video.md", "group": "Contributing" }
+  ]
+}

@@ -103,3 +103,17 @@ The voice is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open text-t
 through `uv` ([speak.py](../scripts/demo-video/speak.py)); nothing is sent anywhere. `DEMO_VOICE` picks another
 of its voices (`am_michael`, `bf_emma`, …), `DEMO_SPEED` the pace. The lines and their timings are in
 `NARRATION` in narrate.ts.
+
+## On the docs site
+
+The videos and these docs are published together by the docs site ([site/](../site/content.json)):
+
+```bash
+npm run site                                 # builds site/dist and serves it on http://localhost:4350
+```
+
+To add a video, record and cut it, upload it to the demo release
+(`gh release upload demo <file> --clobber`), and add an entry to `videos` in `site/content.json`: `id`,
+`title`, `summary`, `file`, the second to take the `poster` frame from, a `tag`, and the `doc` section it
+belongs to. A new doc is an entry in `docs`. The build copies videos from `demo-video/` when they are there
+(with a poster frame and their length) and plays them from the release otherwise.

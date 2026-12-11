@@ -9,6 +9,7 @@ import { commentCounts, CommentsPanel } from './comments.tsx'
 import { DefensePanel } from './defense.tsx'
 import { SummaryPanel } from './summary.tsx'
 import { Icon } from './icons.tsx'
+import { AppearanceMenu, applyAppearance, loadAppearance, saveAppearance, type Appearance } from './appearance.tsx'
 import { JobStrip } from './jobs.tsx'
 import { AskDialog, BoardMenu, NewMenu, PlanDialog, ProposalsPanel, useDismiss } from './Panels.tsx'
 import { tourStops } from './tour.ts'
@@ -46,6 +47,15 @@ export function App() {
   // Stable, so a menu's outside-click listener isn't re-registered on every render.
   const closeMenu = useCallback(() => setMenu(false), [])
   const closeNewMenu = useCallback(() => setNewMenu(false), [])
+  const [appearance, setAppearance] = useState<Appearance>(loadAppearance)
+  const [appearanceMenu, setAppearanceMenu] = useState(false)
+  const appearanceButton = useRef<HTMLButtonElement>(null)
+  const closeAppearanceMenu = useCallback(() => setAppearanceMenu(false), [])
+  const changeAppearance = useCallback((next: Appearance) => {
+    setAppearance(next)
+    saveAppearance(next)
+    applyAppearance(next)
+  }, [])
   const exportButton = useRef<HTMLButtonElement>(null)
   const exportMenuRef = useRef<HTMLDivElement>(null)
   const closeExportMenu = useCallback(() => setExportMenu(false), [])
@@ -445,6 +455,18 @@ export function App() {
             </button>
           </>
         )}
+        <button
+          ref={appearanceButton}
+          className="icon-btn"
+          aria-label="Appearance"
+          title="Appearance: theme, board background and accent"
+          aria-haspopup="dialog"
+          aria-expanded={appearanceMenu}
+          aria-pressed={appearanceMenu}
+          onClick={() => setAppearanceMenu(m => !m)}
+        >
+          <Icon name="palette" />
+        </button>
         <button ref={newButton} className="btn" data-variant="primary" onClick={() => setNewMenu(m => !m)} aria-haspopup="menu" aria-expanded={newMenu}>
           <Icon name="sparkle" /> New <Icon name="chevron" size={14} />
         </button>
@@ -457,6 +479,9 @@ export function App() {
             onDelete={() => void deleteBoard()}
             onClose={closeMenu}
           />
+        )}
+        {appearanceMenu && (
+          <AppearanceMenu appearance={appearance} trigger={appearanceButton} onChange={changeAppearance} onClose={closeAppearanceMenu} />
         )}
         {newMenu && (
           <NewMenu

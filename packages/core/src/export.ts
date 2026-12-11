@@ -1,6 +1,7 @@
 import { cite, githubRepoFrom, type Citation } from './evidence/provenance.ts'
 import type { EvidenceRecord } from './evidence/types.ts'
 import type { Board, Item } from './types.ts'
+import { TOKENS_CSS } from './design/tokens.ts'
 
 /**
  * A board as Markdown, CSV or a self-contained HTML page. Sections in reading order, notes and
@@ -161,9 +162,8 @@ export function toHtml(board: Board, evidence: EvidenceRecord[] = []): string {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>${esc(board.name)}</title>
 <style>
-:root { color-scheme: light dark; --ink: #1d1f24; --ink-2: #4a4f59; --paper: #f6f4ef; --surface: #fff; --line: #dedad2; --accent: #2f5bd3; --ok: #2c7a4b; --warn: #a86b00; --bad: #b4362c; }
-@media (prefers-color-scheme: dark) { :root { --ink: #ecebe7; --ink-2: #b9b8b2; --paper: #1b1c1f; --surface: #26272b; --line: #3d3e44; --accent: #7c9cf5; --ok: #7fd3a0; --warn: #f0c070; --bad: #f08a80; } }
-body { margin: 0; padding: 40px 24px; font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--paper); }
+${TOKENS_CSS}:root { --bad: var(--danger); }
+body { margin: 0; padding: 40px 24px; font: 15px/1.55 var(--font); color: var(--ink); background: var(--paper); }
 main { max-width: 980px; margin: 0 auto; }
 h1 { font-size: 30px; margin: 0 0 8px; }
 .meta { color: var(--ink-2); font-size: 13px; margin: 0 0 32px; }

@@ -13,10 +13,13 @@
     "serve": "node packages/core/src/cli.ts serve",
     "mcp": "node packages/core/src/cli.ts mcp",
     "kitchensink": "node --no-warnings packages/core/src/cli.ts kitchensink",
-    "mcpb": "npm run pack -w @cdb/mcpb && npm run smoke -w @cdb/mcpb"
+    "mcpb": "npm run pack -w @cdb/mcpb && npm run smoke -w @cdb/mcpb",
+    "site": "node site/build.ts --serve",
+    "site:build": "node site/build.ts"
   },
   "devDependencies": {
     "@types/node": "^25.0.0",
+    "marked": "^18.4.1",
     "playwright": "^1.66.0",
     "typescript": "^5.9.0"
   }

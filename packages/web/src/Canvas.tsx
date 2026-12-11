@@ -856,7 +856,7 @@ export function Canvas({ view, apply, onUndo, onRedo, toast, citations, busy, cl
                 aria-checked={color === c}
                 aria-label={c}
                 title={c}
-                style={{ background: SWATCH[c], outline: color === c ? '2px solid var(--ink)' : undefined, outlineOffset: 1 }}
+                style={{ background: SWATCH[c] }}
                 onClick={() => recolor(c)}
               />
             ))}
