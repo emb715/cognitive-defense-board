@@ -1,10 +1,16 @@
 // Bundles the MCP server into one plain-ESM file for the Claude Desktop extension: dist/server.mjs.
 import { build } from 'esbuild'
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SDK = '@anthropic-ai/claude-agent-sdk'
+
+// The extension's version is set twice (package.json and manifest.json); a release must bump both.
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'))
+if (pkg.version !== manifest.version) throw new Error(`manifest.json is version ${manifest.version} but package.json is ${pkg.version}: bump both`)
 
 // Core imports the Agent SDK for model runs the MCP tools never make. Point it at a stub so the SDK
 // (large, with platform binaries) is not bundled.

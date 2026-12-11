@@ -3,7 +3,7 @@
   "manifest_version": "0.3",
   "name": "cognitive-defense-board",
   "display_name": "Cognitive Defense Board",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Read, plan on and export your Cognitive Defense boards, and explain finished work from its evidence, from a Claude chat.",
   "long_description": "The board's MCP server, running on this computer. It reads and writes the same data folder as `cdb serve` (~/.cognitive-defense unless you pick another), so boards made in a chat show up on the canvas and the other way round. No tool calls a model on the board's side: the chat does the thinking. Collecting evidence reads Claude Code sessions, pasted transcripts, git and gh, locally and read-only.",
   "author": {
