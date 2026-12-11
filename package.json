@@ -18,6 +18,9 @@
     "site:build": "node site/build.ts"
   },
   "devDependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
     "@types/node": "^25.0.0",
     "marked": "^18.4.1",
     "playwright": "^1.66.0",

@@ -1,7 +1,7 @@
 // Copy buttons on code blocks, and a muted preview when the pointer rests on a video card.
 for (const button of document.querySelectorAll('.code-copy')) {
   button.addEventListener('click', async () => {
-    const code = button.parentElement.querySelector('code').textContent
+    const code = button.dataset.copy ?? button.parentElement.querySelector('code').textContent
     await navigator.clipboard.writeText(code)
     button.textContent = 'Copied'
     setTimeout(() => (button.textContent = 'Copy'), 1200)

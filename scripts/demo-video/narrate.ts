@@ -10,7 +10,7 @@
  *   DEMO_TTS=say DEMO_VOICE=Samantha DEMO_OUT=… node scripts/demo-video/narrate.ts
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -192,6 +192,8 @@ function build(name: string, names: string[]) {
     '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart',
     out
   ])
+  // Where each scene starts, for players that jump to a chapter (the docs site's scroll story).
+  writeFileSync(join(OUT, `${name}.chapters.json`), JSON.stringify(timeline.map(s => ({ scene: s.scene, start: Number(s.start.toFixed(2)) }))))
   const held = timeline.filter(s => s.hold > 0.05).map(s => `${s.scene} +${s.hold.toFixed(1)}s`)
   const made = seconds(out)
   console.log(`${name}.mp4  ${Math.floor(made / 60)}:${String(Math.round(made % 60)).padStart(2, '0')}${held.length ? `  (held: ${held.join(', ')})` : ''}`)

@@ -61,10 +61,99 @@
     }
   ],
   "docs": [
-    { "slug": "getting-started", "title": "Getting started", "file": "README.md", "group": "Start" },
-    { "slug": "guide", "title": "Guide", "file": "docs/guide.md", "group": "Start" },
-    { "slug": "mcp", "title": "Claude Code and MCP", "file": "docs/mcp.md", "group": "Use it from Claude" },
-    { "slug": "desktop-extension", "title": "Claude Desktop extension", "file": "docs/desktop-extension.md", "group": "Use it from Claude" },
-    { "slug": "demo-video", "title": "Making demo videos", "file": "docs/demo-video.md", "group": "Contributing" }
+    {
+      "slug": "getting-started",
+      "title": "Getting started",
+      "file": "README.md",
+      "group": "Start"
+    },
+    {
+      "slug": "guide",
+      "title": "Guide",
+      "file": "docs/guide.md",
+      "group": "Start"
+    },
+    {
+      "slug": "mcp",
+      "title": "Claude Code and MCP",
+      "file": "docs/mcp.md",
+      "group": "Use it from Claude"
+    },
+    {
+      "slug": "desktop-extension",
+      "title": "Claude Desktop extension",
+      "file": "docs/desktop-extension.md",
+      "group": "Use it from Claude"
+    },
+    {
+      "slug": "demo-video",
+      "title": "Making demo videos",
+      "file": "docs/demo-video.md",
+      "group": "Contributing"
+    }
+  ],
+  "story": [
+    {
+      "scene": "explain",
+      "at": 4.4,
+      "kicker": "Explain",
+      "title": "Paste a PR. Get a board.",
+      "body": "One model call reads the commits, the PR, its reviews and your AI sessions, and lays out a board. Nothing runs until you ask.",
+      "clip": "explain-a-change"
+    },
+    {
+      "scene": "summary",
+      "at": 25.7,
+      "kicker": "Read",
+      "title": "Start with the short version.",
+      "body": "The Summary says what changed and why in a few lines. The tour then walks the board one section at a time, like a reviewer would.",
+      "clip": "read-a-big-board"
+    },
+    {
+      "scene": "diagrams",
+      "at": 45.8,
+      "kicker": "Diagrams",
+      "title": "Drawn from the change itself.",
+      "body": "Flows, sequences and data structures, each citing the commit or line it came from. Hover any source to see the code."
+    },
+    {
+      "scene": "test",
+      "at": 65.8,
+      "kicker": "Defend",
+      "title": "Now the answers hide.",
+      "body": "Answer as you would at a whiteboard. A vague answer gets a sharper follow-up, and grades go on reasons, not recall.",
+      "clip": "test-yourself"
+    },
+    {
+      "scene": "brief",
+      "at": 93.6,
+      "kicker": "Brief",
+      "title": "What you said, what you missed.",
+      "body": "The brief keeps your answers, the gaps, and the evidence to re-read before the real review."
+    },
+    {
+      "scene": "comment",
+      "at": 105.2,
+      "kicker": "Comment",
+      "title": "Ask Claude where it matters.",
+      "body": "Pin a comment anywhere and mention @claude. It answers in the thread and suggests changes you accept or skip. It never edits the board itself.",
+      "clip": "comment-and-ask-claude"
+    },
+    {
+      "scene": "plan",
+      "at": 130.0,
+      "kicker": "Plan",
+      "title": "Plans, too.",
+      "body": "Describe a plan and Claude lays it out as a route, columns or a map. Agents can work each stop and post what they find.",
+      "clip": "plan-boards"
+    },
+    {
+      "scene": "terminal",
+      "at": 144.3,
+      "until": 159.8,
+      "kicker": "Anywhere",
+      "title": "The same board from Claude Code.",
+      "body": "Through MCP, Claude Code and Claude Desktop read, answer from and export the same boards."
+    }
   ]
 }

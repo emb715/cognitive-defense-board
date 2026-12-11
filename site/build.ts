@@ -9,6 +9,7 @@
  * and their length; otherwise the page plays them from the GitHub release (videoBase).
  */
 import { execFileSync } from 'node:child_process'
+import { home, type StoryChapter } from './home.ts'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, extname, join, normalize, relative, resolve } from 'node:path'
@@ -18,7 +19,7 @@ import { TOKENS_CSS } from '../packages/core/src/design/tokens.ts'
 
 type Video = { id: string; title: string; summary: string; file: string; poster?: number; featured?: boolean; tag?: string; doc?: string }
 type Doc = { slug: string; title: string; file: string; group: string }
-type Content = { name: string; tagline: string; intro: string; repo: string; videoBase: string; videos: Video[]; docs: Doc[] }
+type Content = { name: string; tagline: string; intro: string; repo: string; videoBase: string; videos: Video[]; docs: Doc[]; story: StoryChapter[] }
 
 const SITE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(SITE, '..')
@@ -33,6 +34,15 @@ mkdirSync(join(DIST, 'videos'), { recursive: true })
 writeFileSync(join(DIST, 'tokens.css'), TOKENS_CSS) // the same tokens as the app
 copyFileSync(join(SITE, 'style.css'), join(DIST, 'style.css'))
 copyFileSync(join(SITE, 'site.js'), join(DIST, 'site.js'))
+copyFileSync(join(SITE, 'home.js'), join(DIST, 'home.js'))
+// Fonts the tokens name first: Geist and Geist Mono, plus Instrument Serif for the home page's accents.
+mkdirSync(join(DIST, 'fonts'))
+for (const [pkg, file] of [
+  ['@fontsource-variable/geist', 'geist-latin-wght-normal.woff2'],
+  ['@fontsource-variable/geist-mono', 'geist-mono-latin-wght-normal.woff2'],
+  ['@fontsource/instrument-serif', 'instrument-serif-latin-400-normal.woff2'],
+  ['@fontsource/instrument-serif', 'instrument-serif-latin-400-italic.woff2']
+]) copyFileSync(join(ROOT, 'node_modules', pkg, 'files', file), join(DIST, 'fonts', file))
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
@@ -112,9 +122,10 @@ function page(title: string, active: 'home' | 'videos' | 'docs', body: string, d
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
 <link rel="stylesheet" href="/tokens.css">
+<link rel="preload" href="/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body${active === 'home' ? ' class="is-home"' : ''}>
 <header class="nav">
   <div class="nav-inner">
     <a class="brand" href="/">${icon.logo}<span>${esc(content.name)}</span></a>
@@ -169,44 +180,16 @@ const clips = media.filter(v => v !== featured)
 const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
 const commands = [...readme.matchAll(/```bash\n(npm [^\n]+)\n```/g)].map(m => m[1]).slice(0, 4)
 
-writeFileSync(join(DIST, 'index.html'), page(content.name, 'home', `
-<main>
-  <section class="hero">
-    <div class="hero-glow" aria-hidden="true"></div>
-    <a class="pill pill-link" href="/videos/">New: watch the features in 30 seconds each ${icon.arrow}</a>
-    <h1 class="hero-title">${esc(content.tagline)}</h1>
-    <p class="hero-intro">${esc(content.intro)}</p>
-    <div class="hero-actions">
-      <a class="button button-primary" href="/videos/${featured.id}.html">${icon.play} Watch the tour</a>
-      <a class="button" href="/docs/getting-started.html">Get started ${icon.arrow}</a>
-    </div>
-    <div class="hero-player">${player(featured)}</div>
-  </section>
-
-  <section class="section">
-    <div class="section-head">
-      <span class="eyebrow">Features</span>
-      <h2>Each part, in under a minute</h2>
-      <p>Short clips you can send to someone who asks what this does.</p>
-    </div>
-    <div class="video-grid">${clips.map(card).join('\n')}</div>
-  </section>
-
-  <section class="section">
-    <div class="split">
-      <div class="section-head">
-        <span class="eyebrow">Try it</span>
-        <h2>Running in two minutes</h2>
-        <p>Needs Node 23.6+ and git. The demo board comes from a small made-up repository, so you can try everything without your own code.</p>
-        <a class="button" href="/docs/getting-started.html">Read the setup ${icon.arrow}</a>
-      </div>
-      <div class="terminal">
-        <div class="terminal-bar"><span></span><span></span><span></span></div>
-        <pre>${commands.map(c => `<span class="prompt">$</span> ${esc(c)}`).join('\n')}</pre>
-      </div>
-    </div>
-  </section>
-</main>`))
+writeFileSync(join(DIST, 'index.html'), page(content.name, 'home', home({
+  tagline: content.tagline,
+  intro: content.intro,
+  tour: featured,
+  story: content.story,
+  clips,
+  commands,
+  arrow: icon.arrow,
+  play: icon.play
+})))
 
 // ---- Videos.
 writeFileSync(join(DIST, 'videos', 'index.html'), page(`Videos · ${content.name}`, 'videos', `
