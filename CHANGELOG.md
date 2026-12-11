@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 · 2026-12-11
+
+### Board
+- The mouse wheel pans the board over a card, and a pinch or Ctrl-wheel zooms it. A card with more text to show still scrolls first, then hands the wheel back to the board.
+- Drag the parts of a "How it works" drawing or a flow diagram card to rearrange them. The arrows follow, the places are kept on the card, and a move can be undone. **Reset layout** puts every part back where the flows place it.
+
 ## 0.2.0 · 2026-12-11
 
 The first release. A local whiteboard for explaining and defending a change you shipped.
